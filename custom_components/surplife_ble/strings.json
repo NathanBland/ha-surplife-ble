@@ -33,10 +33,12 @@
         "title": "Surplife BLE options",
         "description": "Configure how Home Assistant manages the Bluetooth connection to this light.",
         "data": {
-          "disconnect_delay": "Idle disconnect delay (seconds)"
+          "disconnect_delay": "Idle disconnect delay (seconds)",
+          "idle_poll_interval": "Idle poll interval (minutes)"
         },
         "data_description": {
-          "disconnect_delay": "Seconds to wait after a command before disconnecting to free Bluetooth proxy slots. Set to 0 to keep a persistent connection and poll every 15 seconds."
+          "disconnect_delay": "Seconds to wait after the last command before disconnecting, which frees the Bluetooth proxy slot and lets the Surplife app connect. Set to 0 to stay connected and poll every 15 seconds.",
+          "idle_poll_interval": "While disconnected, connect this often to read the light's state, so changes made in the Surplife app or a power cut still show up. Set to 0 to turn it off. Ignored when the disconnect delay is 0."
         }
       }
     }

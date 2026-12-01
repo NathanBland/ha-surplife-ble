@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import logging
 import sys
+from datetime import timedelta
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -45,6 +46,8 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
             self.config_entry = config_entry
             self.update_interval = kwargs.get("update_interval")
             self.listener_updates = 0
+            self.last_update_success = True
+            self.data = None
 
         async def async_request_refresh(self) -> None:
             return None
@@ -95,6 +98,7 @@ class FakeHass:
 class FakeEntry:
     title = "Test light"
     data = {"address": "DEVICE"}
+    options: dict[str, Any] = {}
 
 
 def test_current_ble_device_uses_home_assistant_best_route(
@@ -558,7 +562,8 @@ async def test_on_demand_defaults_and_idle_disconnect(
     assert coordinator.on_demand is True
     assert coordinator.keep_connected is False
     assert coordinator.disconnect_delay == 30
-    assert coordinator.update_interval is None
+    assert coordinator.idle_poll_minutes == 5
+    assert coordinator.update_interval == timedelta(minutes=5)
 
     coordinator._ble_device = object()
     client = UnreachableFakeClient()
@@ -647,38 +652,101 @@ async def test_dynamic_disconnect_delay_update(
     coordinator._schedule_disconnect()
     assert coordinator._disconnect_timer is not None
 
-    await coordinator.async_set_disconnect_delay(0)
+    await coordinator.async_apply_options(0, 5)
     assert coordinator.keep_connected is True
     assert coordinator.update_interval == module.UPDATE_INTERVAL
     assert coordinator._disconnect_timer is None
     assert refreshes == 1
 
-    await coordinator.async_set_disconnect_delay(15)
+    await coordinator.async_apply_options(15, 10)
     assert coordinator.on_demand is True
-    assert coordinator.update_interval is None
+    assert coordinator.update_interval == timedelta(minutes=10)
     assert coordinator._disconnect_timer is not None
+
+    await coordinator.async_apply_options(15, 0)
+    assert coordinator.update_interval is None
     await coordinator.async_disconnect()
 
 
-def test_ble_visibility_and_advertisement_wakeup(
+def test_idle_poll_option_sets_on_demand_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_coordinator(monkeypatch)
+    off = module.SurplifeCoordinator(FakeHass(), OnDemandEntry({"idle_poll_interval": 0}))
+    assert off.on_demand and off.update_interval is None
+    hourly = module.SurplifeCoordinator(
+        FakeHass(), OnDemandEntry({"idle_poll_interval": 60})
+    )
+    assert hourly.update_interval == timedelta(minutes=60)
+    # A persistent link keeps its fast poll whatever the idle poll says.
+    persistent = module.SurplifeCoordinator(
+        FakeHass(), OnDemandEntry({"disconnect_delay": 0, "idle_poll_interval": 60})
+    )
+    assert persistent.update_interval == module.UPDATE_INTERVAL
+
+
+def test_ble_visibility_needs_a_connectable_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = _load_coordinator(monkeypatch)
     coordinator = module.SurplifeCoordinator(FakeHass(), OnDemandEntry())
     assert coordinator.is_ble_visible() is False
 
+    # Only a passive scanner sees it: no way to connect, so not available.
     seen: dict[bool, object | None] = {True: None, False: object()}
     monkeypatch.setattr(
         module.bluetooth,
         "async_ble_device_from_address",
         lambda _hass, _addr, connectable: seen[connectable],
     )
+    assert coordinator.is_ble_visible() is False
+    assert coordinator.device_available is False
+
+    seen[True] = object()
     assert coordinator.is_ble_visible() is True
+    assert coordinator.device_available is True
+
+
+def test_entities_update_when_device_appears_and_disappears(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_coordinator(monkeypatch)
+    coordinator = module.SurplifeCoordinator(FakeHass(), OnDemandEntry())
 
     coordinator.async_set_ble_device(object(), None)
     assert coordinator.listener_updates == 1
     coordinator.async_set_ble_device(object(), None)
     assert coordinator.listener_updates == 1
+
+    coordinator.async_mark_unavailable()
+    assert coordinator.listener_updates == 2
+    coordinator.async_set_ble_device(object(), None)
+    assert coordinator.listener_updates == 3
+
+
+def test_on_demand_availability_follows_failed_polls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_coordinator(monkeypatch)
+    monkeypatch.setattr(
+        module.bluetooth, "async_ble_device_from_address", lambda *_args: object()
+    )
+    coordinator = module.SurplifeCoordinator(FakeHass(), OnDemandEntry())
+    # A first poll that failed leaves no state; stay available so a command or
+    # the next idle poll can fill it in.
+    coordinator.last_update_success = False
+    assert coordinator.device_available is True
+    # Polls that keep failing once there is state make it unavailable.
+    coordinator.data = LightState(power=True)
+    assert coordinator.device_available is False
+    coordinator.last_update_success = True
+    assert coordinator.device_available is True
+
+    persistent = module.SurplifeCoordinator(
+        FakeHass(), OnDemandEntry({"disconnect_delay": 0})
+    )
+    persistent.last_update_success = False
+    assert persistent.device_available is False
 
 
 @pytest.mark.asyncio
@@ -705,7 +773,8 @@ async def test_assumed_deadline_does_not_reconnect_when_idle_disconnected(
     await coordinator._refresh_after_assumed_deadline(deadline)
     assert refreshes == 0
     assert coordinator._assumed_rgb is None
-    assert coordinator.data.assumed is False
+    # Nothing confirmed the colour, so it stays marked assumed.
+    assert coordinator.data.assumed is True
 
 
 @pytest.mark.asyncio

@@ -19,10 +19,14 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import (
     CONF_DISCONNECT_DELAY,
+    CONF_IDLE_POLL_INTERVAL,
     DEFAULT_DISCONNECT_DELAY,
+    DEFAULT_IDLE_POLL_INTERVAL,
     DOMAIN,
     MAX_DISCONNECT_DELAY,
+    MAX_IDLE_POLL_INTERVAL,
     MIN_DISCONNECT_DELAY,
+    MIN_IDLE_POLL_INTERVAL,
 )
 
 # Service data UUID prefix advertised by IOTBT/Surplife BLE lights.
@@ -227,9 +231,9 @@ class SurplifeBleOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        current_delay = self.config_entry.options.get(
-            CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY
-        )
+        options = self.config_entry.options
+        current_delay = options.get(CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY)
+        current_poll = options.get(CONF_IDLE_POLL_INTERVAL, DEFAULT_IDLE_POLL_INTERVAL)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -240,6 +244,13 @@ class SurplifeBleOptionsFlow(OptionsFlow):
                     ): vol.All(
                         vol.Coerce(int),
                         vol.Range(min=MIN_DISCONNECT_DELAY, max=MAX_DISCONNECT_DELAY),
+                    ),
+                    vol.Required(
+                        CONF_IDLE_POLL_INTERVAL,
+                        default=current_poll,
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_IDLE_POLL_INTERVAL, max=MAX_IDLE_POLL_INTERVAL),
                     ),
                 }
             ),

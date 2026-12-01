@@ -101,6 +101,7 @@ def _animation_coordinator(monkeypatch: pytest.MonkeyPatch, state: LightState) -
     calls: list[tuple[Any, ...]] = []
 
     class Client:
+        connected = False
         animation: AnimationCommand | None = None
         segments = None
         segment_count = 4

@@ -29,7 +29,7 @@ Other `IOTBT` devices can use different commands. An `IOTBT` name alone does not
 
 ## Requirements
 
-- Home Assistant 2024.1 or later
+- Home Assistant 2025.3 or later
 - A Bluetooth adapter (built-in, USB, or an ESPHome Bluetooth proxy)
 - A Surplife or MagicHome2 BLE light that uses the IOTBT protocol
 
@@ -60,13 +60,24 @@ Configure the integration through the UI:
 > **Tip:** If discovery does not find your device, use a BLE scanner app to find its address.
 > The device advertises as `IOTBT` followed by a short string. For example, `IOTBT144`.
 
-### Connection mode (`disconnect_delay`)
+### Connection options
 
-By default, Surplife BLE connects on demand when you send a command and disconnects after **30 seconds** of inactivity (`disconnect_delay = 30`). This frees Bluetooth adapter and ESPHome proxy connection slots and allows the vendor app to reconnect when idle.
+By default, Surplife BLE connects when you send a command and disconnects after **30 seconds** without one. This frees the Bluetooth adapter or ESPHome proxy slot and lets the Surplife app connect while Home Assistant is idle. While disconnected, it reconnects every **5 minutes** to read the light's state, so changes made in the app, with a remote, or by a power cut still show up.
 
-To change this per device, go to **Settings → Devices & Services → Surplife BLE → Configure**:
-- **`1`–`3600` seconds:** On-demand connection with idle disconnect after the configured delay; availability is tracked from BLE advertisements.
-- **`0` seconds:** Keep a persistent BLE connection open and poll every 15 seconds.
+To change this per light, go to **Settings → Devices & Services → Surplife BLE** and select **Configure** on the light's entry:
+
+| Option | Values | Effect |
+|---|---|---|
+| Idle disconnect delay (seconds) | `1`–`3600` | Disconnect this long after the last command (default `30`). |
+| | `0` | Stay connected and poll every 15 seconds. Holds one adapter or proxy slot permanently. |
+| Idle poll interval (minutes) | `1`–`1440` | While disconnected, read the light's state this often (default `5`). |
+| | `0` | No idle polls. State only updates when Home Assistant sends a command. |
+
+Changes apply immediately, without reloading the integration.
+
+**Trade-off.** The first command after an idle disconnect has to reconnect first. With a strong signal that takes 1–2 seconds. With a weak one it can take 15–30 seconds, because Home Assistant waits 15 seconds on each Bluetooth route that fails before trying the next. If commands after idle are slow, move a Bluetooth proxy closer to the light or set the disconnect delay to `0`.
+
+In on-demand mode the light shows as unavailable when Home Assistant has no connectable Bluetooth route to it, or when idle polls keep failing.
 
 ### Per-segment color
 
@@ -141,14 +152,15 @@ A matching poll confirms the state. The assumed state expires after five seconds
 **Use one controller at a time.**
 
 The lamp accepts one active BLE controller at a time.
-With the default 30-second idle disconnect delay, Home Assistant frees its connection slot (and lets the vendor app connect) after 30 seconds of inactivity. If you set `disconnect_delay` to `0` for faster repeated commands, the integration keeps its connection open continuously and holds one Bluetooth adapter or proxy slot.
+With the default 30-second idle disconnect delay, Home Assistant frees its connection 30 seconds after the last command, and the vendor app can connect after that.
 Close the vendor app before you control the lamp from Home Assistant.
-External changes appear on the next command or when polling is enabled (`disconnect_delay = 0`).
+Changes made elsewhere appear on the next command or idle poll (every 5 minutes by default), or within 15 seconds when the disconnect delay is `0`.
 
 **The first connection can take several seconds.**
 
-While the connection remains open (within `disconnect_delay`, or always when `disconnect_delay = 0`),
-tests measured later color and brightness commands at approximately 0.2 to 0.8 seconds.
+The first command after an idle disconnect waits for a new connection: 1–2 seconds with a good signal, up to 30 seconds with a weak one (see [Connection options](#connection-options)).
+While the connection stays open (within the disconnect delay, or always when it is `0`),
+tests measured later color and brightness commands at approximately 0.1 to 1.5 seconds.
 
 **Brightness in color mode sends the full color command again.**
 
@@ -175,7 +187,7 @@ The integration resends the current color with the new brightness value.
 ### State shows the wrong color after a restart
 
 The integration queries the device state on startup.
-If the device is not reachable, the state stays empty until the next successful poll.
+If the device is not reachable, the state stays empty until the next successful poll or command.
 Send a color command from Home Assistant to update the display immediately.
 
 ## Development
