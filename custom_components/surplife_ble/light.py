@@ -123,10 +123,8 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available in on-demand mode while Home Assistant sees the device."""
-        if self.coordinator.keep_connected:
-            return super().available
-        return super().available or self.coordinator.is_ble_visible()
+        """Follow the coordinator, which knows the connection mode."""
+        return self.coordinator.device_available
 
     @callback
     def _async_update_attrs(self) -> None:
@@ -291,10 +289,8 @@ class SurplifeSegmentLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available in on-demand mode while Home Assistant sees the device."""
-        if self.coordinator.keep_connected:
-            return super().available
-        return super().available or self.coordinator.is_ble_visible()
+        """Follow the coordinator, which knows the connection mode."""
+        return self.coordinator.device_available
 
     @callback
     def _async_update_attrs(self) -> None:

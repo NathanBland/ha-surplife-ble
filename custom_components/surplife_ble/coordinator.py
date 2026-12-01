@@ -6,6 +6,7 @@ import asyncio
 import logging
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Any
 
 from bleak.backends.device import BLEDevice
@@ -18,7 +19,13 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY, UPDATE_INTERVAL
+from .const import (
+    CONF_DISCONNECT_DELAY,
+    CONF_IDLE_POLL_INTERVAL,
+    DEFAULT_DISCONNECT_DELAY,
+    DEFAULT_IDLE_POLL_INTERVAL,
+    UPDATE_INTERVAL,
+)
 from .core.animations import (
     DEFAULT_COLORS,
     DEFAULT_SPEED,
@@ -84,16 +91,19 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     """Manage the resolved client and expose normalized state."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        options = getattr(entry, "options", None) or {}
+        options = entry.options
         self._disconnect_delay: int = max(
             0, int(options.get(CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY))
+        )
+        self._idle_poll_minutes: int = max(
+            0, int(options.get(CONF_IDLE_POLL_INTERVAL, DEFAULT_IDLE_POLL_INTERVAL))
         )
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=entry.title,
-            update_interval=UPDATE_INTERVAL if self.keep_connected else None,
+            update_interval=self._poll_interval(),
             # BLE devices can't handle concurrent commands — serialize per device
             always_update=False,
         )
@@ -103,7 +113,6 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._advertisement: AdvertisementData | None = None
         self._was_available: bool = False
         self._ble_visible: bool = False
-        self._last_seen: float | None = None
         self._operation_lock = asyncio.Lock()
         self._assumed_rgb: tuple[int, int, int] | None = None
         self._assumed_rgb_brightness: int | None = None
@@ -127,6 +136,18 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         return self._disconnect_delay
 
     @property
+    def idle_poll_minutes(self) -> int:
+        """Minutes between state reads in on-demand mode (0 turns them off)."""
+        return self._idle_poll_minutes
+
+    def _poll_interval(self) -> timedelta | None:
+        if self.keep_connected:
+            return UPDATE_INTERVAL
+        if self._idle_poll_minutes > 0:
+            return timedelta(minutes=self._idle_poll_minutes)
+        return None
+
+    @property
     def keep_connected(self) -> bool:
         """Return True when configured for persistent polling instead of on-demand."""
         return self._disconnect_delay == 0
@@ -137,12 +158,25 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         return self._disconnect_delay > 0
 
     def is_ble_visible(self) -> bool:
-        """Return True when Home Assistant sees advertisements for this device."""
-        address = self.address.upper()
+        """Return True when Home Assistant has a connectable route to the device."""
         return (
-            bluetooth.async_ble_device_from_address(self.hass, address, True) is not None
-            or bluetooth.async_ble_device_from_address(self.hass, address, False) is not None
+            bluetooth.async_ble_device_from_address(self.hass, self.address.upper(), True)
+            is not None
         )
+
+    @property
+    def device_available(self) -> bool:
+        """Whether the light entities should show as available.
+
+        A persistent link follows the polls. On demand, the lamp is usable
+        whenever Home Assistant has a connectable route to it, unless polls made
+        while it was visible keep failing.
+        """
+        if self.keep_connected:
+            return self.last_update_success
+        if not self.is_ble_visible():
+            return False
+        return self.last_update_success or self.data is None
 
     def _cancel_disconnect_timer(self) -> None:
         if self._disconnect_timer is not None:
@@ -175,7 +209,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         async with self._operation_lock:
             if self.keep_connected or self._disconnect_timer is not None:
                 return
-            if self.client is None or not getattr(self.client, "connected", False):
+            if self.client is None or not self.client.connected:
                 return
             _LOGGER.debug(
                 "Disconnecting idle Surplife BLE device %s after %ss",
@@ -184,14 +218,15 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             )
             await self._async_reset_connection()
 
-    async def async_set_disconnect_delay(self, delay: int) -> None:
-        """Apply an updated idle disconnect delay from entry options."""
+    async def async_apply_options(self, delay: int, idle_poll_minutes: int) -> None:
+        """Apply updated connection options from the config entry."""
         self._disconnect_delay = max(0, int(delay))
-        self.update_interval = UPDATE_INTERVAL if self.keep_connected else None
+        self._idle_poll_minutes = max(0, int(idle_poll_minutes))
+        self.update_interval = self._poll_interval()
         if self.keep_connected:
             self._cancel_disconnect_timer()
             await self.async_request_refresh()
-        elif self.client is not None and getattr(self.client, "connected", False):
+        elif self.client is not None and self.client.connected:
             self._schedule_disconnect()
 
     def async_set_ble_device(
@@ -200,15 +235,19 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Refresh the nearest-adapter BLEDevice from Home Assistant's cache."""
         self._ble_device = device
         self._advertisement = advertisement
-        with suppress(RuntimeError):
-            self._last_seen = asyncio.get_running_loop().time()
         if self.client:
             self.client.set_ble_device(device, advertisement)
-        if self.on_demand and not self._ble_visible:
+        if not self._ble_visible:
             self._ble_visible = True
-            notify = getattr(self, "async_update_listeners", None)
-            if callable(notify):
-                notify()
+            if self.on_demand:
+                self.async_update_listeners()
+
+    def async_mark_unavailable(self) -> None:
+        """Home Assistant stopped seeing the device; update the entities."""
+        self._ble_visible = False
+        _LOGGER.debug("Surplife BLE device %s is no longer seen", self.address)
+        if self.on_demand:
+            self.async_update_listeners()
 
     def _current_ble_device(self, fallback: BLEDevice | None = None) -> BLEDevice | None:
         return (
@@ -316,12 +355,11 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
         if self._assumed_rgb_deadline != deadline:
             return
-        if self.on_demand and not (
-            self.client is not None and getattr(self.client, "connected", False)
-        ):
+        if self.on_demand and not (self.client is not None and self.client.connected):
+            # Don't reconnect just to confirm. Stop showing the guessed colour
+            # over polled state, but keep the state marked assumed until a real
+            # read (the next command or idle poll) settles it.
             self._clear_assumed_rgb()
-            if self.data is not None:
-                self.async_set_updated_data(replace(self.data, assumed=False))
             return
         await self.async_request_refresh()
 
