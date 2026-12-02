@@ -22,3 +22,12 @@ The authoritative DX23012 fixture was captured on 2026-08-26 from device `IOTBT1
 It uses service `FFFF`, write characteristic `FF01`, notify characteristic `FF02`, and
 returns a JSON-wrapped 27-byte `EA 81` state. Its unknown layout is retained without
 assigning IOTBT mesh-address/mode bytes to model, firmware, or RGB fields.
+
+## IOTBT curtain (product 0xC2)
+
+The curtain support (`core/curtain_c2.py`, `core/lz4_block.py`, `core/calibration.py`,
+`animation.py`, `media_player.py`, `image.py`, `number.py`, `curtain_calibrate.py`, the
+curtain tests and `docs/IOTBT_CURTAIN_0xC2_FINDINGS.md`) is ported from Olliver Schinagl's
+`oliv3r/ha-surplife-ble` fork (branch `iotbt-curtain-c2`, MIT), which verified the protocol
+on hardware. The port reuses this project's framing and connection handling, and limits
+image decoding to guard against oversized sources.

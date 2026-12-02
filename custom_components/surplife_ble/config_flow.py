@@ -16,10 +16,26 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_ADDRESS, CONF_NAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.selector import (
+    BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .const import (
+    CALIBRATION_OPTIONS,
+    CONF_BLUE_GAIN,
+    CONF_CONTROLLER_SIDE,
     CONF_DISCONNECT_DELAY,
+    CONF_FLIP,
+    CONF_GAMMA,
+    CONF_GREEN_GAIN,
     CONF_IDLE_POLL_INTERVAL,
+    CONF_RED_GAIN,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
     DOMAIN,
@@ -28,6 +44,9 @@ from .const import (
     MIN_DISCONNECT_DELAY,
     MIN_IDLE_POLL_INTERVAL,
 )
+from .core import calibration as color_calibration
+from .core import curtain_c2
+from .core.calibration import CalibrationError, ColorCalibration
 
 # Service data UUID prefix advertised by IOTBT/Surplife BLE lights.
 # Devices may use 00005a00, 00005a02, etc. — match by prefix.
@@ -221,37 +240,124 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
+def _gain_selector() -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=color_calibration.GAIN_MIN,
+            max=color_calibration.GAIN_MAX,
+            step=0.05,
+            mode=NumberSelectorMode.SLIDER,
+        )
+    )
+
+
+def _gamma_selector() -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=color_calibration.GAMMA_MIN,
+            max=color_calibration.GAMMA_MAX,
+            step=0.05,
+            mode=NumberSelectorMode.SLIDER,
+        )
+    )
+
+
+def _controller_side_selector() -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=list(curtain_c2.CONTROLLER_SIDES),
+            mode=SelectSelectorMode.DROPDOWN,
+            translation_key=CONF_CONTROLLER_SIDE,
+        )
+    )
+
+
 class SurplifeBleOptionsFlow(OptionsFlow):
-    """Handle options for Surplife BLE."""
+    """Connection options for every light, plus orientation and colour for curtains.
+
+    The curtain's controller side and upside-down flag are the defaults for every image
+    upload. Its colour calibration is a gain per channel and a gamma.
+    """
+
+    def _is_curtain(self) -> bool:
+        runtime_data = getattr(self.config_entry, "runtime_data", None)
+        client = getattr(getattr(runtime_data, "coordinator", None), "client", None)
+        return bool(getattr(client, "is_curtain", False))
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Manage Surplife BLE options."""
+        options = dict(self.config_entry.options)
+        curtain = self._is_curtain()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            if curtain:
+                try:
+                    ColorCalibration.from_dict(
+                        {key: user_input[key] for key in CALIBRATION_OPTIONS if key in user_input}
+                    )
+                except CalibrationError:
+                    errors["base"] = "invalid_calibration"
+                side = user_input.get(CONF_CONTROLLER_SIDE, "left")
+                if side not in curtain_c2.CONTROLLER_SIDES:
+                    errors["base"] = "invalid_orientation"
+            if not errors:
+                # Keep options this form did not show (curtain options while the
+                # device is not resolved yet).
+                return self.async_create_entry(title="", data={**options, **user_input})
 
-        options = self.config_entry.options
+        if user_input is not None:
+            # Show the form again with what was typed.
+            options = {**options, **user_input}
         current_delay = options.get(CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY)
         current_poll = options.get(CONF_IDLE_POLL_INTERVAL, DEFAULT_IDLE_POLL_INTERVAL)
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
+        schema: dict[Any, Any] = {
+            vol.Required(
+                CONF_DISCONNECT_DELAY,
+                default=current_delay,
+            ): vol.All(
+                vol.Coerce(int),
+                vol.Range(min=MIN_DISCONNECT_DELAY, max=MAX_DISCONNECT_DELAY),
+            ),
+            vol.Required(
+                CONF_IDLE_POLL_INTERVAL,
+                default=current_poll,
+            ): vol.All(
+                vol.Coerce(int),
+                vol.Range(min=MIN_IDLE_POLL_INTERVAL, max=MAX_IDLE_POLL_INTERVAL),
+            ),
+        }
+        if curtain:
+            try:
+                current = ColorCalibration.from_dict(
+                    {k: v for k, v in options.items() if k in CALIBRATION_OPTIONS}
+                )
+            except CalibrationError:
+                current = ColorCalibration()
+            defaults = {
+                CONF_CONTROLLER_SIDE: options.get(CONF_CONTROLLER_SIDE, "left"),
+                CONF_FLIP: options.get(CONF_FLIP, False),
+                **current.to_dict(),
+                # After an error the form keeps what was typed, even out of range.
+                **{k: v for k, v in (user_input or {}).items() if k in CALIBRATION_OPTIONS},
+            }
+            schema.update(
                 {
                     vol.Required(
-                        CONF_DISCONNECT_DELAY,
-                        default=current_delay,
-                    ): vol.All(
-                        vol.Coerce(int),
-                        vol.Range(min=MIN_DISCONNECT_DELAY, max=MAX_DISCONNECT_DELAY),
-                    ),
+                        CONF_CONTROLLER_SIDE, default=defaults[CONF_CONTROLLER_SIDE]
+                    ): _controller_side_selector(),
+                    vol.Required(CONF_FLIP, default=defaults[CONF_FLIP]): BooleanSelector(),
+                    vol.Required(CONF_RED_GAIN, default=defaults[CONF_RED_GAIN]): _gain_selector(),
                     vol.Required(
-                        CONF_IDLE_POLL_INTERVAL,
-                        default=current_poll,
-                    ): vol.All(
-                        vol.Coerce(int),
-                        vol.Range(min=MIN_IDLE_POLL_INTERVAL, max=MAX_IDLE_POLL_INTERVAL),
-                    ),
+                        CONF_GREEN_GAIN, default=defaults[CONF_GREEN_GAIN]
+                    ): _gain_selector(),
+                    vol.Required(
+                        CONF_BLUE_GAIN, default=defaults[CONF_BLUE_GAIN]
+                    ): _gain_selector(),
+                    vol.Required(CONF_GAMMA, default=defaults[CONF_GAMMA]): _gamma_selector(),
                 }
-            ),
+            )
+        return self.async_show_form(
+            step_id="init", data_schema=vol.Schema(schema), errors=errors
         )

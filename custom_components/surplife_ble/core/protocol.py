@@ -6,9 +6,10 @@ import colorsys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from . import curtain_c2
 from .framing import candidate_payloads, checksum_valid, with_checksum, wrap_magichome
 from .models import LightState, ProtocolResolution, StripProfile
-from .products import is_symphony_e1_product
+from .products import CURTAIN_EXPERIMENTAL, curtain_product, is_symphony_e1_product
 
 QUERY_LED_BLE = bytes.fromhex("ef0177")
 QUERY_CLASSIC = bytes.fromhex("818a8b96")
@@ -19,6 +20,8 @@ POWER_ON = 0x23
 POWER_OFF = 0x24
 MODEL_FLOOR_LAMP_RGBCW = 0x0E
 KNOWN_EXTENDED_MODELS = {0x77, 0x82, 0xB6}
+# EA 81 bytes 3-4 (big-endian) are the device product ID.
+CURTAIN_C2_CODEC = "iotbt-ea81-curtain-c2"
 
 # IOTBT DX23012 state field positions, confirmed by state-diff captures
 # on 2026-08-26/27. See docs/CAPTURE_WORKFLOW.md and statediff.py.
@@ -137,7 +140,23 @@ def classify_packet(packet: bytes) -> tuple[ProtocolResolution, bytes, str] | No
             layout_byte = candidate[4]
             capabilities = {"power", "extended-state"}
             notes = ["Extended frame shape selected independently of model registration."]
-            if layout_byte in KNOWN_EXTENDED_MODELS:
+            curtain = curtain_product(candidate[3] << 8 | layout_byte)
+            if curtain is not None:
+                # See docs/IOTBT_CURTAIN_0xC2_FINDINGS.md.
+                model_num = None
+                firmware = None
+                codec = CURTAIN_C2_CODEC
+                confidence = 0.90
+                capabilities.update({"rgb", "brightness", "curtain"})
+                if curtain == CURTAIN_EXPERIMENTAL:
+                    capabilities.add("experimental")
+                    notes.append(
+                        "Surplife curtain light; the 0xC2 curtain protocol is assumed and "
+                        "not yet verified on this product."
+                    )
+                else:
+                    notes.append("IOTBT symphony curtain (product 0xC2).")
+            elif layout_byte in KNOWN_EXTENDED_MODELS:
                 model_num = layout_byte
                 firmware = candidate[5]
                 codec = "extended-custom"
@@ -245,6 +264,19 @@ def parse_state(packet: bytes) -> LightState | None:
             raw_hex=state.hex(),
         )
     if resolution.frame_family == "extended-ea81":
+        if resolution.codec == CURTAIN_C2_CODEC:
+            curtain = curtain_c2.parse_state(state)
+            if curtain is None:
+                return None
+            return LightState(
+                power=curtain.power,
+                raw_hex=state.hex(),
+                product_id=curtain.product_id,
+                mode=curtain.mode,
+                effect=curtain.effect,
+                play_mode=curtain.byte8 if curtain.mode == curtain_c2.MODE_DIY else None,
+                speed=curtain.speed,
+            )
         if resolution.codec == "unresolved-ea81":
             return LightState(
                 power=state[IOTBT_POS_POWER] == POWER_ON,

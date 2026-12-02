@@ -6,8 +6,8 @@ import asyncio
 import logging
 from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import timedelta
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
@@ -20,12 +20,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
+    CALIBRATION_OPTIONS,
+    CONF_CONTROLLER_SIDE,
     CONF_DISCONNECT_DELAY,
+    CONF_FLIP,
     CONF_IDLE_POLL_INTERVAL,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
     UPDATE_INTERVAL,
 )
+from .core import curtain_c2
 from .core.animations import (
     DEFAULT_COLORS,
     DEFAULT_SPEED,
@@ -34,9 +38,14 @@ from .core.animations import (
     animation_for_model,
     animation_named,
 )
+from .core.calibration import IDENTITY, CalibrationError, ColorCalibration
 from .core.client import LightClient
+from .core.library import FrameOptions, upload_digest
 from .core.models import LightState, apply_assumed_rgb, rgb_state_matches
 from .core.presets import preset_colors
+
+if TYPE_CHECKING:
+    from .library import EffectLibrary
 
 _LOGGER = logging.getLogger(__name__)
 _ASSUMED_RGB_SECONDS = 5.0
@@ -51,6 +60,8 @@ _OPERATION_TIMEOUT_SECONDS = 15.0
 # waits 1.25 s after each (twice when a reply needs confirming), so it needs
 # a larger budget than a resolved query.
 _PROBE_TIMEOUT_SECONDS = 60.0
+# A curtain upload waits up to 4 s for each of up to 131 acknowledgements.
+_UPLOAD_TIMEOUT_SECONDS = 600.0
 _DISCONNECT_TIMEOUT_SECONDS = 10.0
 # Upper bound for one connection attempt. bleak_retry_connector retries a
 # cancelled connection (ESP_GATT_CONN_CONN_CANCEL) up to nine times with a
@@ -130,6 +141,18 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._segment_generation = 0
         self._segment_sent_generation = 0
         self._segment_lock = asyncio.Lock()
+        self._calibration = self._load_calibration()
+        self._controller_side, self._flip = self._load_orientation()
+        # IOTBT curtain only: kept in memory for the Screen entities.
+        self.animation_title: str | None = None
+        self.preview_png: bytes | None = None
+        self.preview_updated: datetime | None = None
+        self._last_animation_speed: int = 50
+        # Saved effects; set up by async_setup_entry.
+        self.library: EffectLibrary | None = None
+        # The last picture Home Assistant uploaded (bytes, name, FrameOptions), so
+        # save_effect can keep it.
+        self.last_upload: tuple[bytes, str, FrameOptions] | None = None
 
     @property
     def disconnect_delay(self) -> int:
@@ -235,6 +258,48 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         elif self.client is not None and self.client.connected:
             self._schedule_disconnect()
 
+    @property
+    def calibration(self) -> ColorCalibration:
+        """The curtain color calibration from the entry options (identity if unset)."""
+        return self._calibration
+
+    def _load_calibration(self) -> ColorCalibration:
+        options = {
+            key: value
+            for key, value in dict(self.config_entry.options).items()
+            if key in CALIBRATION_OPTIONS
+        }
+        try:
+            return ColorCalibration.from_dict(options)
+        except CalibrationError as err:
+            _LOGGER.warning("Ignoring invalid color calibration options: %s", err)
+            return IDENTITY
+
+    @property
+    def controller_side(self) -> str:
+        """Which side of the picture the controller box hangs on: ``left`` or ``right``."""
+        return self._controller_side
+
+    @property
+    def flip(self) -> bool:
+        """True when the curtain hangs upside down (swap top and bottom)."""
+        return self._flip
+
+    def _load_orientation(self) -> tuple[str, bool]:
+        options = self.config_entry.options
+        side = options.get(CONF_CONTROLLER_SIDE, "left")
+        if side not in curtain_c2.CONTROLLER_SIDES:
+            _LOGGER.warning("Ignoring invalid controller side option %r", side)
+            side = "left"
+        return side, bool(options.get(CONF_FLIP, False))
+
+    def async_update_options(self) -> None:
+        """Apply changed options (calibration and orientation) without reconnecting."""
+        self._calibration = self._load_calibration()
+        self._controller_side, self._flip = self._load_orientation()
+        if self.client is not None:
+            self.client.curtain_calibration = self._calibration
+
     def async_set_ble_device(
         self, device: BLEDevice, advertisement: AdvertisementData | None
     ) -> None:
@@ -328,6 +393,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             )
         else:
             self.client.set_ble_device(self._ble_device, self._advertisement)
+        self.client.curtain_calibration = self.calibration
         return self.client
 
     def _connect_cooldown_active(self) -> bool:
@@ -359,6 +425,35 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             self._assumed_rgb,
             self._assumed_rgb_brightness,
         )
+
+    @property
+    def is_curtain(self) -> bool:
+        """True once the connected device is resolved as an IOTBT curtain (product 0xC2)."""
+        return bool(self.client and self.client.is_curtain)
+
+    def _apply_curtain_assumed(self, state: LightState) -> LightState:
+        """Add the color and brightness the curtain never reports.
+
+        The last command sent is used: brightness always, and the color only while the
+        device reports color mode. Effects and animations carry no color.
+        """
+        client = self.client
+        if client is None or not client.is_curtain:
+            return state
+        if state.mode == curtain_c2.MODE_DIY and state.speed:
+            self._last_animation_speed = state.speed
+        percent = client.curtain_percent
+        if percent is not None:
+            state.brightness = round(percent * 255 / 100)
+            state.assumed = True
+        if (
+            state.mode == curtain_c2.MODE_COLOR
+            and client.curtain_rgb is not None
+            and percent is not None
+        ):
+            state.rgb = client.curtain_rgb
+            state.white = 0
+        return state
 
     async def _refresh_after_assumed_deadline(self, deadline: float) -> None:
         await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
@@ -469,7 +564,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
                 return await self._async_handle_poll_failure(err)
             self._record_success()
             self._schedule_disconnect()
-            return self._reconcile_assumed_rgb(state)
+            return self._apply_curtain_assumed(self._reconcile_assumed_rgb(state))
 
     async def _async_handle_poll_failure(self, err: Exception) -> LightState:
         self._consecutive_failures += 1
@@ -510,16 +605,32 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             raise err
         raise UpdateFailed(str(err) or type(err).__name__) from err
 
-    async def _async_run_command(self, method: str, *args: Any, **kwargs: Any) -> None:
+    async def _async_run_command(
+        self, method: str, *args: Any, _timeout: float | None = None, **kwargs: Any
+    ) -> None:
         client = await self._async_get_client(
             attempts=_COMMAND_CONNECT_ATTEMPTS, start_cooldown=True
         )
-        async with asyncio.timeout(self._operation_timeout(client)):
+        async with asyncio.timeout(_timeout or self._operation_timeout(client)):
             if not client.resolution or not client.resolution.repeatable:
                 await client.query_state()
             await getattr(client, method)(*args, **kwargs)
 
-    async def _async_command(self, method: str, *args: Any, **kwargs: Any) -> LightState:
+    async def _async_command(
+        self,
+        method: str,
+        *args: Any,
+        _timeout: float | None = None,
+        _retry: bool = True,
+        **kwargs: Any,
+    ) -> LightState:
+        """Run a client command under the device lock.
+
+        ``_timeout`` overrides the operation timeout for long commands (uploads), and
+        ``_retry=False`` skips the reconnect-and-retry so a flash write is not repeated.
+        """
+        if _timeout is not None:
+            kwargs["_timeout"] = _timeout
         async with self._operation_lock:
             self._cancel_disconnect_timer()
             if self._connect_cooldown_active():
@@ -535,6 +646,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
                 # double how long the command and everything queued behind it wait.
                 raise
             except (BleakError, TimeoutError, OSError) as err:
+                if not _retry:
+                    await self._async_reset_connection(clear_cache=isinstance(err, BleakError))
+                    self._schedule_disconnect()
+                    raise
                 _LOGGER.debug("Command %s failed, reconnecting and retrying: %s", method, err)
                 await self._async_reset_connection(clear_cache=isinstance(err, BleakError))
                 try:
@@ -637,6 +752,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             model_expand=animation.model_expand,
             name=animation.name,
         )
+        await self.async_send_animation(command)
+
+    async def async_send_animation(self, command: AnimationCommand) -> None:
+        """Send a complete animation command (a built-in one or a saved effect)."""
         if self.data is not None and self.data.power is False:
             await self.async_set_power(True)
         await self._async_command("set_animation", command)
@@ -679,6 +798,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         state = await self._async_command(
             "set_rgb", *rgb, brightness=max(1, round(brightness / 255 * 100))
         )
+        if self.is_curtain:
+            self._request_confirmation()
+            return
         if state.assumed and state.rgb is not None and state.brightness is not None:
             self._assumed_rgb = state.rgb
             self._assumed_rgb_brightness = state.brightness
@@ -702,6 +824,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         state = await self._async_command(
             "set_brightness", max(1, round(brightness / 255 * 100))
         )
+        if self.is_curtain:
+            self._request_confirmation()
+            return
         if state.assumed:
             if not state.white and state.rgb is not None and state.brightness is not None:
                 self._assumed_rgb = state.rgb
@@ -714,6 +839,112 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             self._request_confirmation()
         else:
             self._clear_assumed_rgb()
+
+    def _curtain_speed(self) -> int:
+        """Reuse the speed the device reports for an effect or animation, else 50."""
+        state = self.data
+        if state is not None and state.speed:
+            return max(1, min(100, state.speed))
+        return 50
+
+    def curtain_percent(self, brightness_percent: int | None = None) -> int:
+        """Use ``brightness_percent``, else the last brightness sent, else full."""
+        if brightness_percent is not None:
+            return max(1, min(100, brightness_percent))
+        client = self.client
+        return client.curtain_percent if client and client.curtain_percent else 100
+
+    def _curtain_play_mode(self) -> int:
+        """Keep the play mode the device reports while an animation plays, else mode 1."""
+        state = self.data
+        if state is not None and state.mode == curtain_c2.MODE_DIY and state.play_mode is not None:
+            return state.play_mode
+        return curtain_c2.DEFAULT_PLAY_MODE
+
+    @property
+    def animation_speed(self) -> int:
+        """Speed of the playing animation, or the last one seen or sent (default 50)."""
+        state = self.data
+        if state is not None and state.mode == curtain_c2.MODE_DIY and state.speed:
+            return state.speed
+        return self._last_animation_speed
+
+    async def async_set_effect(
+        self, effect_id: int, brightness_percent: int | None = None
+    ) -> None:
+        """Start a built-in curtain effect."""
+        await self._async_command(
+            "set_effect",
+            effect_id,
+            self._curtain_speed(),
+            self.curtain_percent(brightness_percent),
+        )
+        self._request_confirmation()
+
+    async def async_play_animation(
+        self,
+        mode: int | None = None,
+        speed: int | None = None,
+        brightness_percent: int | None = None,
+    ) -> None:
+        """Play the animation stored in the curtain's flash (``E2 09``).
+
+        Mode 0 and 1 loop all frames and mode 2 and up hold frame 1. Missing arguments
+        keep the current play mode and speed, and the last brightness.
+        """
+        speed = speed if speed is not None else self.animation_speed
+        self._last_animation_speed = speed
+        await self._async_command(
+            "play_animation",
+            mode if mode is not None else self._curtain_play_mode(),
+            speed,
+            self.curtain_percent(brightness_percent),
+        )
+        self._request_confirmation()
+
+    async def async_upload_animation(
+        self,
+        frames: list[list[tuple[int, int, int]]],
+        *,
+        mode: int,
+        speed: int,
+        brightness_percent: int,
+        title: str | None = None,
+        preview_png: bytes | None = None,
+        entry_id: str | None = None,
+    ) -> None:
+        """Write frames to the curtain's flash and play them. This wears the flash.
+
+        ``title`` and ``preview_png`` are kept in memory for the Screen entities.
+        ``entry_id`` is the saved effect the frames come from, if any.
+        """
+        digest = self.upload_digest(frames)
+        await self._async_command(
+            "upload_curtain_animation",
+            frames,
+            _timeout=_UPLOAD_TIMEOUT_SECONDS,
+            _retry=False,
+            mode=mode,
+            speed=speed,
+            brightness=brightness_percent,
+        )
+        self._last_animation_speed = speed
+        self.set_preview(title, preview_png)
+        if self.library is not None:
+            await self.library.async_set_flash(digest, entry_id)
+        self._request_confirmation()
+        self.async_update_listeners()
+
+    def upload_digest(self, frames: list[list[tuple[int, int, int]]]) -> str:
+        """Fingerprint of the bytes an upload of ``frames`` would write to flash."""
+        steps = curtain_c2.build_upload(frames, self.calibration)
+        return upload_digest(step.payload for step in steps)
+
+    def set_preview(self, title: str | None, preview_png: bytes | None) -> None:
+        """Show what the curtain plays in the Screen entities (kept in memory)."""
+        self.animation_title = title
+        self.preview_png = preview_png
+        self.preview_updated = datetime.now(UTC)
 
     async def async_disconnect(self) -> None:
         self._cancel_disconnect_timer()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import voluptuous as vol
@@ -25,9 +26,23 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from . import animation
 from .const import DOMAIN
 from .coordinator import SurplifeCoordinator
+from .core import curtain_c2
 from .core.animations import ANIMATION_NAMES, DIRECTIONS
+from .core.library import (
+    KIND_ANIMATION,
+    KIND_FRAMES,
+    KIND_SEGMENTS,
+    FrameOptions,
+    LibraryEntry,
+    LibraryError,
+    animation_from_params,
+    animation_params,
+    segments_from_params,
+    segments_params,
+)
 from .core.presets import PRESET_NAMES, matching_preset
 from .core.products import product_for
 
@@ -38,6 +53,31 @@ ATTR_BACKGROUND_COLOR = "background_color"
 ATTR_SPEED = "speed"
 ATTR_DENSITY = "density"
 ATTR_DIRECTION = "direction"
+SERVICE_UPLOAD_ANIMATION = "upload_animation"
+SERVICE_PLAY_ANIMATION = "play_animation"
+ATTR_PATH = "path"
+ATTR_URL = "url"
+ATTR_MODE = "mode"
+ATTR_CONTROLLER_SIDE = "controller_side"
+ATTR_FLIP = "flip"
+ATTR_MAX_FRAMES = "max_frames"
+ATTR_RESAMPLE = "resample"
+SERVICE_SAVE_EFFECT = "save_effect"
+SERVICE_DELETE_EFFECT = "delete_effect"
+SERVICE_PLAY_EFFECT = "play_effect"
+ATTR_NAME = "name"
+ATTR_SOURCE = "source"
+ATTR_FORCE_UPLOAD = "force_upload"
+# Upload options a saved curtain picture keeps (FrameOptions field names).
+_FRAME_FIELDS = (
+    ATTR_SPEED,
+    ATTR_BRIGHTNESS,
+    ATTR_MODE,
+    ATTR_MAX_FRAMES,
+    ATTR_RESAMPLE,
+    ATTR_CONTROLLER_SIDE,
+    ATTR_FLIP,
+)
 
 _RGB = vol.All(
     vol.ExactSequence((cv.byte, cv.byte, cv.byte)),
@@ -57,6 +97,47 @@ SET_ANIMATION_SCHEMA = {
     vol.Optional(ATTR_COLORS): vol.All(cv.ensure_list, vol.Length(min=1, max=16), [_RGB]),
     vol.Optional(ATTR_BACKGROUND_COLOR): _RGB,
     vol.Optional(ATTR_BRIGHTNESS): vol.All(vol.Coerce(int), vol.Range(min=1, max=255)),
+}
+
+_PLAY_PERCENT = vol.All(vol.Coerce(int), vol.Range(min=1, max=100))
+PLAY_ANIMATION_SCHEMA = {
+    vol.Optional(ATTR_MODE, default=curtain_c2.DEFAULT_PLAY_MODE): vol.All(
+        vol.Coerce(int), vol.Range(min=0, max=255)
+    ),
+    vol.Optional(ATTR_SPEED, default=50): _PLAY_PERCENT,
+    vol.Optional(ATTR_BRIGHTNESS, default=100): _PLAY_PERCENT,
+}
+UPLOAD_ANIMATION_SCHEMA = {
+    vol.Optional(ATTR_PATH): cv.string,
+    vol.Optional(ATTR_URL): cv.string,
+    **PLAY_ANIMATION_SCHEMA,
+    # No defaults: when a field is missing, the options of the config entry apply.
+    vol.Optional(ATTR_CONTROLLER_SIDE): vol.In(list(curtain_c2.CONTROLLER_SIDES)),
+    vol.Optional(ATTR_FLIP): cv.boolean,
+    vol.Optional(ATTR_MAX_FRAMES, default=curtain_c2.MAX_UPLOAD_FRAMES): vol.All(
+        vol.Coerce(int), vol.Range(min=1, max=curtain_c2.MAX_UPLOAD_FRAMES)
+    ),
+    vol.Optional(ATTR_RESAMPLE, default="box"): vol.In(["nearest", "box", "lanczos"]),
+}
+
+SAVE_EFFECT_SCHEMA = {
+    vol.Required(ATTR_NAME): cv.string,
+    # Curtain only: a picture (local path, http(s) URL or media-source ID) to save.
+    vol.Optional(ATTR_SOURCE): cv.string,
+    vol.Optional(ATTR_SPEED): _PLAY_PERCENT,
+    vol.Optional(ATTR_BRIGHTNESS): _PLAY_PERCENT,
+    vol.Optional(ATTR_MODE): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
+    vol.Optional(ATTR_CONTROLLER_SIDE): vol.In(list(curtain_c2.CONTROLLER_SIDES)),
+    vol.Optional(ATTR_FLIP): cv.boolean,
+    vol.Optional(ATTR_MAX_FRAMES): vol.All(
+        vol.Coerce(int), vol.Range(min=1, max=curtain_c2.MAX_UPLOAD_FRAMES)
+    ),
+    vol.Optional(ATTR_RESAMPLE): vol.In(["nearest", "box", "lanczos"]),
+}
+DELETE_EFFECT_SCHEMA = {vol.Required(ATTR_NAME): cv.string}
+PLAY_EFFECT_SCHEMA = {
+    vol.Required(ATTR_NAME): cv.string,
+    vol.Optional(ATTR_FORCE_UPLOAD, default=False): cv.boolean,
 }
 
 
@@ -91,6 +172,21 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         SERVICE_SET_ANIMATION, SET_ANIMATION_SCHEMA, "async_set_animation"
     )
+    platform.async_register_entity_service(
+        SERVICE_UPLOAD_ANIMATION, UPLOAD_ANIMATION_SCHEMA, "async_upload_animation"
+    )
+    platform.async_register_entity_service(
+        SERVICE_PLAY_ANIMATION, PLAY_ANIMATION_SCHEMA, "async_play_animation"
+    )
+    platform.async_register_entity_service(
+        SERVICE_SAVE_EFFECT, SAVE_EFFECT_SCHEMA, "async_save_effect"
+    )
+    platform.async_register_entity_service(
+        SERVICE_DELETE_EFFECT, DELETE_EFFECT_SCHEMA, "async_delete_effect"
+    )
+    platform.async_register_entity_service(
+        SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, "async_play_effect"
+    )
 
 
 def _supports_segments(coordinator: SurplifeCoordinator) -> bool:
@@ -101,6 +197,10 @@ def _supports_segments(coordinator: SurplifeCoordinator) -> bool:
 
 def _device_info(coordinator: SurplifeCoordinator) -> DeviceInfo:
     return DeviceInfo(identifiers={(DOMAIN, coordinator.address)})
+
+
+# The curtain's Screen, preview and speed entities sit under the light's device.
+curtain_device_info = _device_info
 
 
 class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
@@ -141,16 +241,34 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         self._attr_color_mode = ColorMode.WHITE if is_white else ColorMode.RGB
         self._attr_assumed_state = state.assumed
         client = self.coordinator.client
-        if _supports_segments(self.coordinator):
+        if self.coordinator.is_curtain:
+            # The curtain is RGB-only, with built-in effects and an uploaded animation.
+            self._attr_supported_color_modes = {ColorMode.RGB}
+            self._attr_color_mode = ColorMode.RGB
             self._attr_supported_features = LightEntityFeature.EFFECT
-            self._attr_effect_list = [EFFECT_OFF, *PRESET_NAMES, *ANIMATION_NAMES]
+            self._attr_effect_list = [*curtain_c2.effect_list(), *self._saved_names()]
+            effect = curtain_c2.effect_name_for_state(state.mode, state.effect)
+            library = self.coordinator.library
+            flash_entry = library.flash_entry if library is not None else None
+            if effect == curtain_c2.EFFECT_ANIMATION and flash_entry is not None:
+                effect = flash_entry.name
+            self._attr_effect = effect
+        elif _supports_segments(self.coordinator):
+            self._attr_supported_features = LightEntityFeature.EFFECT
+            self._attr_effect_list = [
+                EFFECT_OFF,
+                *PRESET_NAMES,
+                *ANIMATION_NAMES,
+                *self._saved_names(),
+            ]
             animation_name = self.coordinator.animation_name()
+            segments = client.segments if client else None
             if is_white:
                 effect = None
             elif animation_name is not None:
                 effect = animation_name
             else:
-                effect = matching_preset(client.segments if client else None)
+                effect = matching_preset(segments) or self._matching_saved_segments(segments)
             self._attr_effect = effect or EFFECT_OFF
         else:
             self._attr_supported_features = LightEntityFeature(0)
@@ -161,6 +279,9 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         if product is not None:
             attributes["product_id"] = product.product_id
             attributes["support_tier"] = product.tier
+        resolution = client.resolution if client is not None else None
+        if resolution is not None and "experimental" in resolution.capabilities:
+            attributes["experimental"] = True
         if client is not None and client.strip_profile is not None:
             profile = client.strip_profile
             attributes["segment_count"] = profile.segment_count
@@ -173,6 +294,8 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         self._attr_extra_state_attributes = attributes
         if product is not None:
             model = product.label
+        elif self.coordinator.is_curtain and state.product_id is not None:
+            model = f"Curtain lights (IOTBT, product {state.product_id:#04x})"
         elif state.model_num is not None:
             model = f"DX23012 ({state.model_num:#04x})"
         else:
@@ -193,9 +316,14 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             if requested_brightness is not None
             else self.brightness if self.brightness is not None else 255
         )
+        if self.coordinator.is_curtain:
+            await self._async_turn_on_curtain(requested_brightness, brightness, kwargs)
+            return
         effect = cast(str | None, kwargs.get(ATTR_EFFECT))
         if effect is not None and effect != EFFECT_OFF:
-            if effect in PRESET_NAMES:
+            if (saved := self._saved_entry(effect)) is not None:
+                await self._async_play_entry(saved, requested_brightness)
+            elif effect in PRESET_NAMES:
                 await self.coordinator.async_set_preset(effect, requested_brightness)
             elif effect in ANIMATION_NAMES:
                 await self._async_animate(effect, brightness=requested_brightness)
@@ -215,6 +343,62 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             await self.coordinator.async_set_brightness(brightness)
         else:
             await self.coordinator.async_set_power(True)
+
+    async def _async_turn_on_curtain(
+        self, requested: int | None, brightness: int, kwargs: dict[str, Any]
+    ) -> None:
+        percent = None if requested is None else max(1, round(requested / 255 * 100))
+        if (effect := kwargs.get(ATTR_EFFECT)) is not None:
+            if (saved := self._saved_entry(effect)) is not None:
+                await self._async_play_entry(saved, requested)
+            elif effect == curtain_c2.EFFECT_ANIMATION:
+                await self.coordinator.async_play_animation(brightness_percent=percent)
+            else:
+                try:
+                    effect_id = curtain_c2.effect_id_from_name(effect)
+                except ValueError as err:
+                    raise HomeAssistantError(str(err)) from err
+                await self.coordinator.async_set_effect(effect_id, percent)
+        elif ATTR_RGB_COLOR in kwargs:
+            await self.coordinator.async_set_rgb(kwargs[ATTR_RGB_COLOR], brightness)
+        elif ATTR_WHITE in kwargs:
+            # The curtain has no white channel: white is an RGB colour.
+            await self.coordinator.async_set_rgb((255, 255, 255), kwargs[ATTR_WHITE] or 255)
+        elif requested is not None:
+            await self.coordinator.async_set_brightness(requested)
+        else:
+            await self.coordinator.async_set_power(True)
+
+    async def async_upload_animation(self, **kwargs: Any) -> None:
+        """Upload an image or GIF to the curtain's flash and play it (entity service)."""
+        source = await animation.async_read_source(
+            self.hass, path=kwargs.get(ATTR_PATH), url=kwargs.get(ATTR_URL)
+        )
+        await animation.async_upload(
+            self.hass,
+            self.coordinator,
+            source,
+            mode=kwargs[ATTR_MODE],
+            speed=kwargs[ATTR_SPEED],
+            brightness=kwargs[ATTR_BRIGHTNESS],
+            controller_side=kwargs.get(ATTR_CONTROLLER_SIDE),
+            flip=kwargs.get(ATTR_FLIP),
+            max_frames=kwargs[ATTR_MAX_FRAMES],
+            resample=kwargs[ATTR_RESAMPLE],
+        )
+
+    async def async_play_animation(self, **kwargs: Any) -> None:
+        """Play the animation stored in the curtain's flash (entity service)."""
+        if not self.coordinator.is_curtain:
+            raise animation.AnimationError(
+                "this device is not a curtain light, or it is not connected yet"
+            )
+        try:
+            await self.coordinator.async_play_animation(
+                kwargs[ATTR_MODE], kwargs[ATTR_SPEED], kwargs[ATTR_BRIGHTNESS]
+            )
+        except (RuntimeError, ValueError, OSError, TimeoutError) as err:
+            raise animation.AnimationError(str(err)) from err
 
     async def async_set_segments(
         self, colors: list[tuple[int, int, int]], brightness: int | None = None
@@ -251,6 +435,154 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             colors=list(colors) if colors else None,
             background=background_color,
         )
+
+    # -- saved effects -------------------------------------------------------
+
+    def _library_kinds(self) -> tuple[str, ...]:
+        """The kinds of saved effect this light can play."""
+        if self.coordinator.is_curtain:
+            return (KIND_FRAMES,)
+        if _supports_segments(self.coordinator):
+            return (KIND_ANIMATION, KIND_SEGMENTS)
+        return ()
+
+    def _saved_names(self) -> list[str]:
+        library = self.coordinator.library
+        return library.names(self._library_kinds()) if library is not None else []
+
+    def _saved_entry(self, name: str) -> LibraryEntry | None:
+        library = self.coordinator.library
+        entry = library.get(name) if library is not None else None
+        return entry if entry is not None and entry.kind in self._library_kinds() else None
+
+    def _matching_saved_segments(self, segments: list[Any] | None) -> str | None:
+        library = self.coordinator.library
+        if library is None or not segments:
+            return None
+        current = [tuple(rgb) for rgb in segments]
+        for entry in library.entries:
+            if entry.kind == KIND_SEGMENTS and segments_from_params(entry.params) == current:
+                return entry.name
+        return None
+
+    def _builtin_effect_names(self) -> list[str]:
+        """Names a saved effect may not take (on any kind of light)."""
+        return [EFFECT_OFF, *PRESET_NAMES, *ANIMATION_NAMES, *curtain_c2.effect_list()]
+
+    def _require_library(self) -> Any:
+        library = self.coordinator.library
+        if library is None or not self._library_kinds():
+            raise HomeAssistantError(
+                "saved effects need a symphony segment lamp or a curtain light that is "
+                "connected and identified"
+            )
+        return library
+
+    async def _async_play_entry(
+        self, entry: LibraryEntry, brightness: int | None, *, force_upload: bool = False
+    ) -> None:
+        """Replay a saved effect; ``brightness`` (0-255) overrides the saved one."""
+        percent = None if brightness is None else max(1, round(brightness / 255 * 100))
+        try:
+            if entry.kind == KIND_ANIMATION:
+                command = animation_from_params(entry.params, name=entry.name)
+                if percent is not None:
+                    command = replace(command, brightness=percent)
+                await self.coordinator.async_send_animation(command)
+            elif entry.kind == KIND_SEGMENTS:
+                await self.coordinator.async_set_segments(
+                    segments_from_params(entry.params), brightness
+                )
+            else:
+                await animation.async_play_saved(
+                    self.hass,
+                    self.coordinator,
+                    self._require_library(),
+                    entry,
+                    force_upload=force_upload,
+                    brightness=percent,
+                )
+        except (LibraryError, RuntimeError, ValueError) as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def async_save_effect(self, **kwargs: Any) -> None:
+        """Save what this light shows now (or a curtain picture) as a named effect."""
+        library = self._require_library()
+        name = kwargs[ATTR_NAME]
+        reserved = self._builtin_effect_names()
+        frame_fields = {key: kwargs[key] for key in _FRAME_FIELDS if key in kwargs}
+        try:
+            if self.coordinator.is_curtain:
+                await self._async_save_picture(library, name, reserved, kwargs, frame_fields)
+            else:
+                if ATTR_SOURCE in kwargs or frame_fields:
+                    raise HomeAssistantError(
+                        "source and the upload options are only for curtain lights"
+                    )
+                command = self.coordinator.animation
+                colors = self.coordinator.segment_colors()
+                if command is not None:
+                    kind, params = KIND_ANIMATION, animation_params(command)
+                elif colors is not None:
+                    kind, params = KIND_SEGMENTS, segments_params(colors)
+                else:
+                    raise HomeAssistantError(
+                        "nothing to save: start an animation, preset or colours from Home "
+                        "Assistant first (the lamp cannot report effects set in the app)"
+                    )
+                await library.async_add(name, kind, params, reserved=reserved)
+        except LibraryError as err:
+            raise HomeAssistantError(str(err)) from err
+        self.coordinator.async_update_listeners()
+
+    async def _async_save_picture(
+        self,
+        library: Any,
+        name: str,
+        reserved: list[str],
+        kwargs: dict[str, Any],
+        frame_fields: dict[str, Any],
+    ) -> None:
+        if source_id := kwargs.get(ATTR_SOURCE):
+            source = await animation.async_resolve_media(self.hass, source_id, self.entity_id)
+            options = FrameOptions.from_dict(frame_fields)
+        elif self.coordinator.last_upload is not None:
+            data, source_name, last = self.coordinator.last_upload
+            source = animation.AnimationSource(data, source_name)
+            options = FrameOptions.from_dict({**last.to_dict(), **frame_fields})
+        else:
+            raise HomeAssistantError(
+                "nothing to save: give a source picture, or upload one with "
+                "upload_animation first"
+            )
+        # Fail now, not when the effect is played, if the picture cannot be used.
+        await animation.async_check_source(self.hass, source, options)
+        await library.async_add(
+            name,
+            KIND_FRAMES,
+            options.to_dict(),
+            reserved=reserved,
+            source=source.data,
+            source_name=source.name,
+        )
+
+    async def async_delete_effect(self, **kwargs: Any) -> None:
+        """Delete a saved effect (and its picture)."""
+        library = self._require_library()
+        if self._saved_entry(kwargs[ATTR_NAME]) is None:
+            raise HomeAssistantError(f"this light has no saved effect called {kwargs[ATTR_NAME]!r}")
+        try:
+            await library.async_delete(kwargs[ATTR_NAME])
+        except LibraryError as err:
+            raise HomeAssistantError(str(err)) from err
+        self.coordinator.async_update_listeners()
+
+    async def async_play_effect(self, **kwargs: Any) -> None:
+        """Play a saved effect; ``force_upload`` rewrites a curtain's flash anyway."""
+        entry = self._saved_entry(kwargs[ATTR_NAME])
+        if entry is None:
+            raise HomeAssistantError(f"this light has no saved effect called {kwargs[ATTR_NAME]!r}")
+        await self._async_play_entry(entry, None, force_upload=kwargs[ATTR_FORCE_UPLOAD])
 
     async def _async_animate(self, effect: str, **options: Any) -> None:
         try:

@@ -215,6 +215,8 @@ async def test_command_does_not_retry_programming_errors(
 class PollingFakeClient:
     """A resolved client whose state queries can be made to fail."""
 
+    is_curtain = False
+
     def __init__(self) -> None:
         self.resolved = True
         self.resolution = SimpleNamespace(repeatable=True, codec="classic-8byte")
@@ -332,6 +334,8 @@ async def test_probe_gets_a_longer_budget_than_a_resolved_query(
 
 class UnreachableFakeClient:
     """A client whose connection attempt never completes, like a lamp out of range."""
+
+    is_curtain = False
 
     def __init__(self) -> None:
         self.connected = False

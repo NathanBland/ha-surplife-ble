@@ -19,6 +19,12 @@ from dataclasses import dataclass
 TIER_SYMPHONY_E1 = "symphony-e1"
 TIER_RECOGNISED = "recognised"
 
+# Curtain support levels. Product 0xC2 is hardware-verified (by the fork it was ported
+# from). The app's curtainLightE2 products are assumed to use the same commands.
+CURTAIN_VERIFIED = "verified"
+CURTAIN_EXPERIMENTAL = "experimental"
+CURTAIN_C2_PRODUCT_ID = 0x00C2
+
 # Products whose EA 81 byte 4 the older flux_led reference already assigns to
 # a different extended-custom codec. Their handling is left unchanged until
 # hardware shows which interpretation is right.
@@ -270,3 +276,13 @@ def is_symphony_e1_product(product_id: int | None) -> bool:
         and product.supports_segments
         and product_id not in _REFERENCE_EXTENDED_IDS
     )
+
+
+def curtain_product(product_id: int | None) -> str | None:
+    """The curtain support level for a 16-bit product ID, or None if it is not a curtain."""
+    if product_id == CURTAIN_C2_PRODUCT_ID:
+        return CURTAIN_VERIFIED
+    product = product_for(product_id)
+    if product is not None and "curtainLightE2" in product.protocols:
+        return CURTAIN_EXPERIMENTAL
+    return None
