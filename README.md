@@ -1,167 +1,165 @@
-# Surplife BLE
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NathanBland/ha-surplife-ble/main/custom_components/surplife_ble/brand/dark_logo@2x.png">
+    <img src="https://raw.githubusercontent.com/NathanBland/ha-surplife-ble/main/custom_components/surplife_ble/brand/logo@2x.png" alt="Surplife BLE" width="420">
+  </picture>
+</p>
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<p align="center">
+  Local Bluetooth control of Surplife and MagicHome2 LED lamps and curtain lights in Home Assistant.<br>
+  No cloud, no account, no phone needed.
+</p>
 
-This integration controls Surplife and MagicHome2 Bluetooth LED lights in Home Assistant.
-It supports the MIHEAL DX23012 floor lamp and similar devices that use the IOTBT BLE protocol.
+<p align="center">
+  <a href="https://github.com/NathanBland/ha-surplife-ble/releases"><img src="https://img.shields.io/github/v/release/NathanBland/ha-surplife-ble?include_prereleases&style=for-the-badge" alt="Release"></a>
+  <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge" alt="HACS Custom"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="License: MIT"></a>
+</p>
 
-## Features
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=NathanBland&repository=ha-surplife-ble&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS"></a>
+  <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=surplife_ble"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add the integration"></a>
+</p>
 
-| Capability | Status |
-| --- | --- |
-| Power on and off | Verified on DX23012 |
-| RGB color | Verified on one DX23012 |
-| White brightness | Needs hardware retest |
-| Overall brightness | Verified on one DX23012 |
-| Per-segment color (`surplife_ble.set_segments`) | Verified on two product 170 lamps |
-| Animations (`surplife_ble.set_animation`) | Verified on two product 170 lamps |
-| Saved effects (`surplife_ble.save_effect`) | New in 0.4.0, tested on product 170 |
-| Curtain lights: power, RGB color, brightness, effects, screen | Verified on one IOTBT437 (product 0xC2) by the fork author; pre-release here |
-| State confirmation | Verified on one DX23012 |
-| Multiple devices | Supported |
-| Automatic discovery | Supported |
-| Manual setup | Supported |
+## Highlights
 
-## Supported devices
+- 🔌 **Local and private.** Talks to the light over Bluetooth, directly or through an
+  ESPHome Bluetooth proxy. Nothing leaves your network.
+- 🔍 **Found automatically.** Lights that advertise as `IOTBT…` show up under
+  **Discovered** in Home Assistant.
+- 🌈 **Colour and brightness**, with state read back from the lamp.
+- 🎨 **Segment lamps:** a colour per segment, eight presets (Rainbow, Sunset, Ocean…) and
+  26 built-in animations with your own colours and speed.
+- 💾 **Saved effects:** name your favourite look and pick it from the Effect list, a scene or
+  an automation.
+- 🖼️ **Curtain lights (new, pre-release):** show pictures and GIFs on the 20×20 grid and keep a
+  library of animations in Home Assistant.
+- 📶 **Plays nicely with the Surplife app.** Home Assistant lets go of the light when idle, so
+  the app can still connect.
 
-- MIHEAL DX23012 floor lamp with the verified IOTBT state signature
-- IOTBT curtain lights (product `0xC2`, 20x20 LEDs); products 172, 173, 174 and 179 are experimental
+## Contents
 
-Other `IOTBT` devices can use different commands. An `IOTBT` name alone does not prove compatibility.
+- [Supported lights](#supported-lights)
+- [Installation](#installation)
+- [Setup](#setup)
+- [Using your light](#using-your-light)
+  - [Segment lamps: presets, segments and animations](#segment-lamps)
+  - [Saved effects](#saved-effects)
+  - [Curtain lights](#curtain-lights)
+- [Examples](#examples)
+- [Actions reference](#actions-reference)
+- [Options](#options)
+- [Known limitations](#known-limitations)
+- [Troubleshooting](#troubleshooting)
+- [Contributing and development](#contributing-and-development)
 
-## Requirements
+## Supported lights
 
-- Home Assistant 2025.3 or later
-- A Bluetooth adapter (built-in, USB, or an ESPHome Bluetooth proxy)
-- A Surplife or MagicHome2 BLE light that uses the IOTBT protocol
+| Light | Product ID | What works | Status |
+| --- | --- | --- | --- |
+| MIHEAL DX23012 floor lamp and other symphony segment lamps | 170 | Power, colour, brightness, segments, presets, animations, saved effects (white needs a retest) | ✅ Tested on two lamps |
+| IOTBT curtain lights (for example `IOTBT437`) | 0xC2 (194) | Power, colour, brightness, effects, pictures and GIFs, saved effects | 🧪 Tested by the curtain code's author; pre-release here |
+| Curtain lights with the same app protocol | 172, 173, 174, 179 | As above | ⚠️ Experimental, untested |
+
+Other lights named `IOTBT…` may use different commands. The name alone doesn't prove a light
+will work. Not sure what you have? Add it anyway, then
+[download the diagnostics](#reporting-a-problem): the product ID is in there.
+Reports about other models are very welcome in the
+[issues](https://github.com/NathanBland/ha-surplife-ble/issues).
 
 ## Installation
 
-### Via HACS
+**You need:** Home Assistant 2025.3 or later, and Bluetooth that Home Assistant can use: a
+built-in or USB adapter, or an
+[ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) near the light.
 
-1. Add this repository as a custom repository in HACS. Use the Integration type.
-2. Install "Surplife BLE" from HACS.
+### HACS (recommended)
+
+1. Click **Open in HACS** above. Or, in HACS, open the ⋮ menu, choose **Custom repositories**
+   and add `https://github.com/NathanBland/ha-surplife-ble` as an **Integration**.
+2. Download **Surplife BLE**. To try a pre-release (such as curtain support), turn on
+   **Show beta versions** in the download dialog.
 3. Restart Home Assistant.
-4. Add the integration through **Settings → Devices and Services → Add Integration**.
-5. Select a discovered device from the list. Or enter the address manually.
 
 ### Manual
 
-1. Copy the `custom_components/surplife_ble/` folder into your HA `config/custom_components/` directory.
-2. Restart Home Assistant.
-3. Add the integration through **Settings → Devices and Services → Add Integration**.
+1. Download the latest [release](https://github.com/NathanBland/ha-surplife-ble/releases).
+2. Copy `custom_components/surplife_ble/` into the `custom_components/` folder of your Home
+   Assistant configuration.
+3. Restart Home Assistant.
 
-## Configuration
+## Setup
 
-Configure the integration through the UI:
+1. Switch the light on and close the Surplife app on your phone (the light accepts one
+   Bluetooth connection at a time).
+2. Home Assistant shows the light under **Settings → Devices & services → Discovered**. Click
+   **Add**. Or click **Add the integration** above and pick the light from the list.
+3. If it isn't listed, enter its Bluetooth address by hand. A BLE scanner app (such as nRF
+   Connect) shows it; the light advertises as `IOTBT` plus a short code, for example
+   `IOTBT144`.
 
-1. Go to **Settings → Devices and Services → Add Integration**.
-2. Search for "Surplife BLE".
-3. Select a discovered device from the list. Or enter the BLE address manually.
+The light appears as one device with a light entity. Segment lamps get one extra light per
+segment after the first connection, and curtains get a Screen, a preview image and a speed
+control.
 
-> **Tip:** If discovery does not find your device, use a BLE scanner app to find its address.
-> The device advertises as `IOTBT` followed by a short string. For example, `IOTBT144`.
+## Using your light
 
-### Connection options
+The light works like any other Home Assistant light: on and off, colour, white and
+brightness from the dashboard, scenes and automations. The **Effect** list holds everything
+else, and what it shows depends on the light.
 
-By default, Surplife BLE connects when you send a command and disconnects after **30 seconds** without one. This frees the Bluetooth adapter or ESPHome proxy slot and lets the Surplife app connect while Home Assistant is idle. While disconnected, it reconnects every **5 minutes** to read the light's state, so changes made in the app, with a remote, or by a power cut still show up.
+### Segment lamps
 
-To change this per light, go to **Settings → Devices & Services → Surplife BLE** and select **Configure** on the light's entry:
+**Presets.** Rainbow, Sunset, Ocean, Forest, Fire, Aurora, Candy cane and Red / blue paint
+the lamp in bands of colour. Choose **off** to go back to a single colour.
 
-| Option | Values | Effect |
-|---|---|---|
-| Idle disconnect delay (seconds) | `1`–`3600` | Disconnect this long after the last command (default `30`). |
-| | `0` | Stay connected and poll every 15 seconds. Holds one adapter or proxy slot permanently. |
-| Idle poll interval (minutes) | `1`–`1440` | While disconnected, read the light's state this often (default `5`). |
-| | `0` | No idle polls. State only updates when Home Assistant sends a command. |
+**Segment lights.** Each segment has its own light entity, from "Segment 1" (top) to
+"Segment 20" (bottom), with its own colour picker. A segment's brightness scales its colour,
+because the lamp has one brightness. Changes made together, for example from a scene, go out
+as one write. Turning every segment off turns the lamp off.
 
-Changes apply immediately, without reloading the integration.
+**Animations.** Breathe, Alternate breath, Async breathe, Cycle, Sync gradient, Async
+gradient, Rainbow bridge, Gradient overlay, Wave, Meteor, Gradient meteor, Comet, Streamer,
+Running water, Chase, Horse racing, Building blocks, Faster light, Volcano, Collision,
+Fireworks, Jump, Sharp flash, Twinkling stars, Stars wink and Warning. From the Effect list
+they run in rainbow colours at speed 50; use the
+[`set_animation`](#actions-reference) action to choose colours, speed, density and direction.
 
-**Trade-off.** The first command after an idle disconnect has to reconnect first. With a strong signal that takes 1–2 seconds. With a weak one it can take 15–30 seconds, because Home Assistant waits 15 seconds on each Bluetooth route that fails before trying the next. If commands after idle are slow, move a Bluetooth proxy closer to the light or set the disconnect delay to `0`.
+<details>
+<summary>More about segments and animations</summary>
 
-In on-demand mode the light shows as unavailable when Home Assistant has no connectable Bluetooth route to it, or when idle polls keep failing.
+- The integration asks the lamp for its segment count once, and uses 20 if the lamp doesn't
+  answer.
+- The lamp doesn't report segment colours, so after a restart each segment shows the lamp's
+  single colour until a pattern is set again.
+- Brightness changes keep the pattern or animation. A single colour or white replaces it.
+- While an animation runs, the segment lights show as off.
+- Not every lamp may accept every animation. Alternate breath, Async breathe and the two
+  gradient effects come from the app's newer effect list.
 
-### Per-segment color
-
-Lamps that support segments get two extra controls:
-
-- **Presets.** The main light's **Effect** list has named patterns: Rainbow, Sunset, Ocean,
-  Forest, Fire, Aurora, Candy cane and Red / blue. Choose **off** to go back to a single color.
-- **Segment lights.** One light entity per segment, named "Segment 1" (top) to "Segment 20" (bottom).
-  Each has its own color picker. Segment brightness scales that segment's color, because the lamp has
-  one brightness. Changes made together, such as from a scene, go out as one write.
-  Turning every segment off turns the lamp off.
-
-The segment lights appear after the integration first reaches the lamp.
-The lamp does not report segment colors, so after a restart each segment shows the lamp's single color
-until a pattern is set again.
-
-The `surplife_ble.set_segments` action gives each segment of the lamp its own color.
-A shorter list is spread evenly, so two colors split the lamp in half.
-
-```yaml
-action: surplife_ble.set_segments
-target:
-  entity_id: light.floor_lamp
-data:
-  colors:
-    - [255, 0, 0]
-    - [0, 0, 255]
-  brightness: 200
-```
-
-The integration asks the lamp for its segment count once and uses 20 if the lamp does not answer.
-Brightness changes keep the pattern. A single color or white replaces it.
-
-### Animations
-
-The **Effect** list also has the lamp's built-in animations, decoded from the Surplife app:
-Breathe, Alternate breath, Async breathe, Cycle, Sync gradient, Async gradient, Rainbow bridge,
-Gradient overlay, Wave, Meteor, Gradient meteor, Comet, Streamer, Running water, Chase,
-Horse racing, Building blocks, Faster light, Volcano, Collision, Fireworks, Jump, Sharp flash,
-Twinkling stars, Stars wink and Warning. Picking one from the Effect list uses a rainbow
-palette at speed 50.
-
-The `surplife_ble.set_animation` action sets the speed, density, direction (right, left,
-open or close) and colors yourself. Options you leave out keep the running animation's values.
-
-```yaml
-action: surplife_ble.set_animation
-target:
-  entity_id: light.floor_lamp
-data:
-  effect: Breathe
-  speed: 30
-  colors:
-    - [255, 0, 80]
-    - [0, 80, 255]
-```
-
-Brightness changes resend the animation at the new brightness. A single color, a preset or
-white stops it. While an animation runs, the segment lights show as off.
-Not every lamp may accept every animation. Alternate breath, Async breathe and the two
-gradient effects come from the app's newer effect list.
+</details>
 
 ### Saved effects
 
-Save an effect under your own name and it appears in the light's **Effect** list, so you can
-pick it from the dashboard, a scene or an automation. Which effects can be saved depends on the
-light:
+Found a look you like? Save it under a name and it appears in the light's **Effect** list,
+ready for the dashboard, a scene or an automation.
 
-| Light | What `save_effect` saves |
-| --- | --- |
-| Segment lamps (product 170) | The running animation with its colors, speed, density and direction, or the current segment colors |
-| Curtains | A picture or GIF (`source`), or the last one Home Assistant uploaded, with its upload options |
-| Other lights | Nothing; the action reports an error |
+1. Set the light up from Home Assistant: an animation with your colours, a preset, segment
+   colours, or (on a curtain) a picture.
+2. Call **Surplife BLE: Save effect** with a name:
 
-```yaml
-action: surplife_ble.save_effect
-target:
-  entity_id: light.floor_lamp
-data:
-  name: Party
-```
+   ```yaml
+   action: surplife_ble.save_effect
+   target:
+     entity_id: light.floor_lamp
+   data:
+     name: Movie night
+   ```
+
+3. Pick **Movie night** from the Effect list whenever you want it back.
+
+On a curtain you can also save a picture or GIF straight from a file, URL or your media
+library, without showing it first:
 
 ```yaml
 action: surplife_ble.save_effect
@@ -173,227 +171,249 @@ data:
   speed: 40
 ```
 
-- Turn the light on with `effect: Party`, or use `surplife_ble.play_effect`, to replay it.
-  `surplife_ble.delete_effect` removes it.
-- Names are up to 40 characters, and must not match a built-in effect or preset (case does not
-  matter).
-- Saving without a `source` stores what Home Assistant last sent. The lamp cannot report an
-  effect that was set in the Surplife app, so start it from Home Assistant first.
-- Saved effects are stored in Home Assistant (`.storage/surplife_ble.library.*`, pictures in
-  `surplife_ble/library/`), so they are part of backups. Removing the device deletes them.
-- **Curtains hold one uploaded animation.** Playing a saved picture uploads it (about 30
-  seconds, and a flash write) unless Home Assistant knows it is already in the curtain; then it
-  starts at once. If the Surplife app uploaded something since, Home Assistant cannot tell: use
-  `play_effect` with `force_upload: true`. Don't switch between saved pictures from a fast
+| Light | What can be saved |
+| --- | --- |
+| Segment lamps | The running animation (colours, speed, density, direction) or the segment colours |
+| Curtains | A picture or GIF, with its speed, brightness and orientation |
+| Other lights | Nothing yet |
+
+<details>
+<summary>Good to know</summary>
+
+- Names are up to 40 characters and can't match a built-in effect or preset (case doesn't
+  matter). `surplife_ble.delete_effect` removes a saved effect.
+- Saving without a `source` stores what Home Assistant last sent. The lamp can't tell Home
+  Assistant about effects set in the Surplife app, so start the effect from Home Assistant
+  first.
+- Saved effects live in Home Assistant (`.storage/surplife_ble.library.*`, pictures in
+  `surplife_ble/library/`), so backups include them. Removing the device deletes them.
+- **A curtain holds one uploaded animation at a time.** Picking a saved picture uploads it
+  (about 30 seconds, and a write to the curtain's flash memory) unless Home Assistant knows it
+  is already there; then it starts at once. If the Surplife app uploaded something since, use
+  `play_effect` with `force_upload: true`. Avoid switching between saved pictures from a fast
   automation.
 
-### Curtain lights (product 0xC2, experimental)
+</details>
 
-Curtain support comes from Olliver Schinagl's work and was verified on one `IOTBT437`
-(product `0xC2`). Nobody on this project has a curtain, so this release is a pre-release:
-please report what works in [issue #2](https://github.com/NathanBland/ha-surplife-ble/issues/2).
-Products 172, 173, 174 and 179 use the same app protocol and are enabled too, but are
-untested; their diagnostics show `experimental: true`.
+### Curtain lights
 
-A curtain is added like any other device. When the integration recognizes it, one device
-holds four entities:
+> [!NOTE]
+> Curtain support is new and in pre-release. It comes from Olliver Schinagl's work and was
+> tested on one `IOTBT437`, but not by this project's maintainer (no curtain here). Please
+> share what works, and what doesn't, in
+> [issue #2](https://github.com/NathanBland/ha-surplife-ble/issues/2).
+
+A curtain gets four entities on one device:
 
 | Entity | What it does |
 | --- | --- |
-| Light | Power, RGB color and brightness, and the effect list. |
-| Screen (media player) | Plays images and GIFs on the 20x20 grid. |
-| Screen preview (image) | A 200x200 PNG of the first frame of the last upload. |
-| Animation speed (number) | Speed of the stored animation, 1 to 100. |
+| Light | Power, colour, brightness and the effect list |
+| Screen (media player) | Shows pictures and GIFs on the 20×20 grid; browse your media library |
+| Screen preview (image) | What the last upload looks like |
+| Animation speed (number) | Speed of the stored animation, 1 to 100 |
 
-The Screen, preview and speed entities appear only for curtains. Other devices are unchanged.
+**Show a picture.** Open the Screen in the media browser and pick an image or GIF, or call
+`media_player.play_media` with a media-source item, an `http(s)` URL (5 MB at most), or a file
+in a folder listed in
+[`allowlist_external_dirs`](https://www.home-assistant.io/integrations/homeassistant/#allowlist_external_dirs).
+The picture is scaled to 20×20, written to the curtain and played. Play loops it, pause holds
+the first frame, stop turns the curtain off.
 
-**Light.** The curtain is RGB only. It has no white channel. It never reports its color or
-brightness, so the integration shows the last values it sent and marks the state as assumed.
-Power, effect and animation state are read back from the device. Brightness is sent with every
-color, effect and animation command. Changing only the brightness resends the current color,
-effect or animation.
+**Effects.** `Animation (uploaded)` plays what is stored in the curtain. `Effect 1` to
+`Effect 100` are the curtain's built-in effects; 1 (colour cycle) and 10 (rainbow fill) are
+confirmed, the rest are untested.
 
-**Effects.** The effect list holds `Animation (uploaded)` and `Effect 1` to `Effect 100`.
-Effect 1 (a color cycle) and effect 10 (a rainbow fill) are verified. The other IDs are not.
-The device accepts any ID, so the list length of 100 is a guess. `Animation (uploaded)` plays
-the animation stored in the curtain.
+**Set it up once.** Click **Configure** on the curtain:
 
-**Screen.** The Screen media player supports play, pause, stop, turn on, turn off, play media
-and browse media. Browsing shows images only.
+- **Controller side:** the side the controller box hangs on when you look at the curtain, so
+  pictures come out the right way round. Turn on **Upside down** if it hangs upside down.
+- **Colour calibration:** LEDs aren't a screen; green tends to be strong and pastel colours
+  look pale. Set a gain per colour (0.0 to 2.0) and a gamma (0.2 to 4.0); 1.0 changes nothing.
+  Tip: fully saturated colours work best (a good LED orange is `#FF3C00`, not `#FF7518`).
 
-- `play_media` takes an image or GIF from a media source, an `http(s)` URL (5 MB at most), or
-  a local file in an allowed directory (`allowlist_external_dirs`). Use media type `image/gif`,
-  `image/png` and so on, or `url`. The picture is scaled to 20x20, written to the curtain and
-  played with mode 1.
-- Play loops the stored animation. Pause holds frame 1 (play mode 2). Stop and turn off power
-  the curtain off.
-- The media title is the name of the last uploaded file.
+<details>
+<summary>Curtain details: play modes, limits and flash wear</summary>
 
-**Services.** Both services target a curtain light entity.
+- The curtain never reports its colour or brightness, so Home Assistant shows the last values
+  it sent and marks the state as assumed. Power, effect and animation state are read back.
+- The curtain is RGB only; it has no white channel.
+- Every upload writes the curtain's flash memory, so the animation survives power cuts and
+  plays without Bluetooth. Don't upload from a fast automation; use `play_animation` to
+  restart what is stored.
+- At most 128 frames. A 128-frame upload takes about 30 seconds. With a weak Bluetooth link
+  the upload stops with an error such as `no reply to upload step 'content 98'` instead of
+  losing frames; move the adapter or proxy closer.
+- The preview is kept in memory and is empty after a restart until the next upload.
+- The `controller_side` and `flip` fields of `upload_animation` override the device option
+  for one call. The preview always shows the picture as you see it.
 
-```yaml
-action: surplife_ble.upload_animation
-target:
-  entity_id: light.curtain
-data:
-  path: /config/www/animations/fire.gif   # or url: https://example.com/fire.gif
-  speed: 50            # 1-100, default 50
-  brightness: 100      # 1-100, default 100
-  mode: 1              # default 1, see below
-  controller_side: right  # optional: left or right, overrides the device option
-  flip: false             # optional: overrides the device option
-  max_frames: 128      # default and limit 128
-  resample: box        # nearest, box or lanczos
-```
-
-```yaml
-action: surplife_ble.play_animation
-target:
-  entity_id: light.curtain
-data:
-  mode: 1
-  speed: 50
-  brightness: 100
-```
-
-| Play mode | Behavior |
+| Play mode | Behaviour |
 | --- | --- |
 | 0 | Loop all frames |
-| 1 | Loop all frames (constant). This is the default and what the Surplife app sends |
+| 1 | Loop all frames (default, what the Surplife app sends) |
 | 2 and up | Hold frame 1 |
 
-**Controller side and orientation.** The curtain has no front or back. The controller box
-hangs on the left or the right, and the curtain may hang upside down. Choose **Configure** on
-the curtain and set **Controller side (swap left/right)** to the side the controller is on when
-you look at the curtain (default `left`), and turn on **Upside down** if it hangs upside down.
-Every upload then comes out the right way round: the Screen media player, the
-`upload_animation` service and the preview all use these options. With `left`, image column 0
-is the string nearest the controller. With `right`, the columns are reversed, so the picture
-is mirrored for the curtain and looks upright. `flip` swaps top and bottom. The
-`controller_side` and `flip` fields of `upload_animation` are optional. When you give one, it
-overrides the device option for that call only. A change in the options takes effect at once.
-The preview image always shows the picture as you see it, not the mirrored data.
+</details>
 
-**Color calibration.** The curtain stores colors in a coarse format and its LEDs differ from
-a screen: green is strong, and partly saturated colors look pale. On the same **Configure** page, set
-a gain for red, green and blue (0.0 to 2.0) and a gamma (0.2 to 4.0). The
-default of 1.0 changes nothing. The calibration applies to the light's colors and to every
-image the service or the Screen uploads, and takes effect at once. It does not apply to
-effects or the stored animation. Find good values with `ble-rgb curtain calibrate` (from
-the command-line tool in this repository). Tips: use fully saturated colors with one channel at 0 (a good LED orange is
-`#FF3C00`, not `#FF7518`), lower the green gain if green is too strong, and raise the gamma to
-darken dark tones.
+## Examples
 
-**Limits and flash wear.**
+**A scene with a saved effect.** Scenes store the effect name, so saved effects work in
+scenes with no extra setup:
 
-- Every upload writes the curtain's flash memory. The animation then survives power cycles and
-  plays without Bluetooth. Do not upload from a fast automation. Use `play_animation` to start
-  or restart the stored animation.
-- The curtain holds at most 128 frames of 20x20 (102400 bytes). An animation with more frames
-  fails with a "too many frames" error. If the device says it is too big, you get a "too big
-  for device memory" error.
-- Decoding runs in an executor. A 128-frame upload takes about 30 seconds.
-- The curtain acknowledges every frame and the integration waits for it before it sends the
+```yaml
+scene:
+  - name: Movie night
+    entities:
+      light.floor_lamp:
+        state: "on"
+        effect: Movie night
+        brightness: 90
+```
+
+**A slow, warm animation at sunset:**
+
+```yaml
+automation:
+  - alias: Sunset glow
+    triggers:
+      - trigger: sun
+        event: sunset
+    actions:
+      - action: surplife_ble.set_animation
+        target:
+          entity_id: light.floor_lamp
+        data:
+          effect: Breathe
+          speed: 20
+          colors:
+            - [255, 80, 0]
+            - [255, 20, 60]
+```
+
+**Team colours, split in half:**
+
+```yaml
+action: surplife_ble.set_segments
+target:
+  entity_id: light.floor_lamp
+data:
+  colors:
+    - [0, 40, 255]
+    - [255, 140, 0]
+```
+
+**A GIF on the curtain:**
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.curtain_screen
+data:
+  media_content_id: https://example.com/snow.gif
+  media_content_type: image/gif
+```
+
+## Actions reference
+
+All actions target a Surplife BLE light entity. Developer tools → Actions shows every field
+with a description.
+
+| Action | Lights | What it does |
+| --- | --- | --- |
+| `surplife_ble.set_segments` | Segment lamps | One colour per segment; a shorter list is spread evenly. Optional `brightness` (1–255). |
+| `surplife_ble.set_animation` | Segment lamps | A built-in animation with optional `speed`, `density`, `direction` (right, left, open, close), `colors`, `background_color` and `brightness`. Leaving a field out keeps the running animation's value. |
+| `surplife_ble.save_effect` | Segment lamps, curtains | Save the current look, or a curtain picture (`source`), under `name`. |
+| `surplife_ble.play_effect` | Segment lamps, curtains | Play a saved effect; `force_upload` re-uploads a curtain picture. |
+| `surplife_ble.delete_effect` | Segment lamps, curtains | Delete a saved effect. |
+| `surplife_ble.upload_animation` | Curtains | Upload a picture or GIF (`path` or `url`) once, with `speed`, `brightness`, `mode`, `controller_side`, `flip`, `max_frames` and `resample`. |
+| `surplife_ble.play_animation` | Curtains | Play what is stored in the curtain, with `mode`, `speed` and `brightness`. |
+
+## Options
+
+Click **Configure** on the light (**Settings → Devices & services → Surplife BLE**). Changes
+apply at once, without a reload.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Idle disconnect delay | 30 s | Disconnect this long after the last command, which frees the Bluetooth slot and lets the Surplife app connect. `0` stays connected and polls every 15 seconds. |
+| Idle poll interval | 5 min | While disconnected, reconnect this often to read the light's state, so changes from the app, a remote or a power cut show up. `0` turns it off. |
+| Controller side, Upside down, colour gains, gamma | — | Curtains only, see [Curtain lights](#curtain-lights). |
+
+The trade-off: the first command after an idle disconnect has to reconnect first, which takes
+1–2 seconds with a good signal and up to 30 with a weak one. If that's too slow, move a
+Bluetooth proxy closer or set the delay to `0`.
 
 ## Known limitations
 
-**Color state may show as "assumed" on the first command.**
-
-The integration sends a color command and completes a short state query.
-The query prepares the lamp for the next color or brightness command.
-If confirmation fails, the integration shows an assumed state and requests a background refresh.
-A matching poll confirms the state. The assumed state expires after five seconds.
-
-**Use one controller at a time.**
-
-The lamp accepts one active BLE controller at a time.
-With the default 30-second idle disconnect delay, Home Assistant frees its connection 30 seconds after the last command, and the vendor app can connect after that.
-Close the vendor app before you control the lamp from Home Assistant.
-Changes made elsewhere appear on the next command or idle poll (every 5 minutes by default), or within 15 seconds when the disconnect delay is `0`.
-
-**The first connection can take several seconds.**
-
-The first command after an idle disconnect waits for a new connection: 1–2 seconds with a good signal, up to 30 seconds with a weak one (see [Connection options](#connection-options)).
-While the connection stays open (within the disconnect delay, or always when it is `0`),
-tests measured later color and brightness commands at approximately 0.1 to 1.5 seconds.
-
-**Brightness in color mode sends the full color command again.**
-
-The device does not accept a standalone brightness command in color mode.
-The integration resends the current color with the new brightness value.
+- **One controller at a time.** The light accepts one Bluetooth connection. Home Assistant
+  lets go 30 seconds after the last command (by default); close the Surplife app before using
+  Home Assistant.
+- **Changes made in the app show up late**: on the next command or idle poll (every 5
+  minutes by default), or within 15 seconds with the disconnect delay at `0`.
+- **"Assumed" state.** If the lamp doesn't confirm a command, the state shows as assumed
+  until the next poll confirms it (at most a few seconds).
+- **Brightness in colour mode resends the colour**, because the lamp has no separate
+  brightness command there.
+- **Saved effects can't capture what the app set.** The lamp doesn't report it.
 
 ## Troubleshooting
 
-### Device not discovered
+<details>
+<summary>The light isn't discovered</summary>
 
-- Make sure the light is powered on and within Bluetooth range.
-- Make sure your Bluetooth adapter works in Home Assistant. Go to **Settings → System → Bluetooth**.
-- Enter the address manually. Use a BLE scanner app to find it.
-- The device advertises as `IOTBT` followed by a short string. For example, `IOTBT144`.
+- Check that it is on and in range of an adapter or proxy.
+- Check that Bluetooth works in Home Assistant: **Settings → Devices & services →
+  Bluetooth** should list your adapter or proxy.
+- Close the Surplife app; while it is connected the light may stop advertising.
+- Add it by address instead (see [Setup](#setup)).
 
-### Commands do not work
+</details>
 
-- Power on and power off should always work. If they do not, make sure the device is connected.
-- Color changes work on a verified DX23012 state signature.
-- An assumed state means that the lamp did not send a matching notification.
-- A background refresh confirms or corrects the state.
-- If the light does not respond, power cycle it. Then reload the integration.
+<details>
+<summary>Commands are slow or fail</summary>
 
-### State shows the wrong color after a restart
+- The first command after an idle disconnect reconnects first; see [Options](#options).
+- Move a Bluetooth proxy closer, or reduce the number of other Bluetooth connections on the
+  same proxy (an ESP32 proxy has a few connection slots).
+- Power-cycle the light, then reload the integration.
 
-The integration queries the device state on startup.
-If the device is not reachable, the state stays empty until the next successful poll or command.
-Send a color command from Home Assistant to update the display immediately.
+</details>
 
-## Development
+<details>
+<summary>The colour is wrong after a restart</summary>
 
-This repository includes a standalone `ble-rgb` command-line tool.
-Use it to investigate the protocol and to debug.
-For protocol details, GATT characteristics, and command formats, see [docs/CAPTURE_WORKFLOW.md](docs/CAPTURE_WORKFLOW.md).
-For the verified DX23012 command findings, see [docs/DX23012_PROTOCOL_FINDINGS.md](docs/DX23012_PROTOCOL_FINDINGS.md).
+The integration reads the light's state on start-up. If the light is out of reach, the state
+stays empty until the next successful poll or command. Set a colour from Home Assistant to
+refresh it.
 
-Install the development environment:
+</details>
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[test,reference]'
-```
+### Reporting a problem
 
-On macOS, grant Bluetooth access to the terminal application that starts Python.
-macOS uses a CoreBluetooth UUID in place of a public Bluetooth MAC address.
+Please open an [issue](https://github.com/NathanBland/ha-surplife-ble/issues) with:
 
-### Safe investigation workflow
+1. **Diagnostics:** on the device page, ⋮ → **Download diagnostics**. They contain the
+   product ID and protocol, and no personal data beyond the light's Bluetooth address.
+2. **A debug log**, if you can. Add this to `configuration.yaml`, restart, reproduce the
+   problem, then download the log from **Settings → System → Logs**:
 
-Use these commands to investigate the protocol safely:
+   ```yaml
+   logger:
+     logs:
+       custom_components.surplife_ble: debug
+   ```
 
-```bash
-ble-rgb scan --duration 15 --json captures/scan.json
-ble-rgb inspect --device COREBLUETOOTH-UUID --json captures/gatt.json
-ble-rgb probe --device COREBLUETOOTH-UUID --allow-probe-write \
-  --jsonl captures/probe.jsonl
-```
+## Contributing and development
 
-`inspect` does not write to the device.
-`probe` sends known state queries, one at a time, after it subscribes to notifications.
-Review the output before you use `on`, `off`, `color`, `white`, or `brightness`.
+Pull requests are welcome. The repository also has `ble-rgb`, a command-line tool for
+exploring the lights' protocol. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup,
+tests and the protocol investigation workflow.
 
-For an unknown protocol, the safest method is state-diffing.
-Set the lamp to known states with the vendor app.
-Probe from the computer at each state.
-Then compare the states with `ble-rgb diff`.
-For automated capture, use `ble-rgb watch` and `ble-rgb analyze`.
-See [docs/CAPTURE_WORKFLOW.md](docs/CAPTURE_WORKFLOW.md) for the full workflow.
+## Credits and license
 
-## Contributing
+- Curtain support is based on [Olliver Schinagl's](https://github.com/oliv3r) curtain work
+  (MIT). See [NOTICE.md](NOTICE.md) for all sources.
+- Released under the [MIT license](LICENSE).
 
-Pull requests are welcome.
-Run `ruff check` and `pytest` before you submit a pull request.
-
-```bash
-ruff check .
-pytest
-```
-
-## License
-
-[MIT](LICENSE). For protocol research sources, see [NOTICE.md](NOTICE.md).
+This project is not affiliated with, endorsed by or connected to Surplife, MagicHome or
+MIHEAL. All product names and trademarks belong to their owners.
