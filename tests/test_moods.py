@@ -47,7 +47,7 @@ def encode(command) -> bytes:
 
 
 def test_every_mood_matches_the_app_bytes() -> None:
-    assert len(CAPTURES) == len(MOODS) == 89
+    assert len(CAPTURES) == len(MOODS) == 101
     for capture in CAPTURES:
         # The app sends scenes at brightness 100.
         assert encode(mood_named(capture["name"]).command(100)).hex().upper() == capture[

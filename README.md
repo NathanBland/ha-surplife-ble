@@ -29,7 +29,7 @@
   **Discovered** in Home Assistant.
 - 🌈 **Colour and brightness**, with state read back from the lamp.
 - 🎨 **Segment lamps:** a colour per segment, eight presets (Rainbow, Sunset, Ocean…),
-  28 built-in animations with your own colours and speed, and all 89 of the app's scenes
+  28 built-in animations with your own colours and speed, and all 101 of the app's scenes
   (Christmas, Halloween, Starry Night Sky…).
 - 💾 **Saved effects:** name your favourite look and pick it from the Effect list, a scene or
   an automation.
@@ -129,7 +129,7 @@ they run in rainbow colours at speed 50; use the
 This is the same as the app's **Add Custom Scenes**; save the result with
 [`save_effect`](#saved-effects).
 
-**App scenes.** The 89 scenes from the Surplife app's Festival, Life, Atmosphere, Scenery and
+**App scenes.** The 101 scenes from the Surplife app's Festival, Life, Atmosphere, Scenery and
 Mood tabs are in the Effect list under their app names, such as *Christmas 1*, *Halloween 2*,
 *Bonfire Party* and *Starry Night Sky*. They play with the brightness you choose. Two have a
 suffix because a built-in effect already uses the name: *Warning (scene)* and *Candy Cane
