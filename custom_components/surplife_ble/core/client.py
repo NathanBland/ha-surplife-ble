@@ -866,6 +866,7 @@ class LightClient:
             density=command.density,
             direction=command.direction,
             model_expand=command.model_expand,
+            hsv=command.hsv,
         )
         self._flush_notifications()
         await self._send_inner(

@@ -42,6 +42,7 @@ from .core.calibration import IDENTITY, CalibrationError, ColorCalibration
 from .core.client import LightClient
 from .core.library import FrameOptions, upload_digest
 from .core.models import LightState, apply_assumed_rgb, rgb_state_matches
+from .core.moods import mood_named
 from .core.presets import preset_colors
 
 if TYPE_CHECKING:
@@ -753,6 +754,13 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             name=animation.name,
         )
         await self.async_send_animation(command)
+
+    async def async_set_mood(self, name: str, brightness: int | None = None) -> None:
+        """Play one of the app's scenes; ``brightness`` is 0-255 (default: the light's)."""
+        mood = mood_named(name)
+        if brightness is None:
+            brightness = self.data.brightness if self.data and self.data.brightness else 255
+        await self.async_send_animation(mood.command(max(1, round(brightness / 255 * 100))))
 
     async def async_send_animation(self, command: AnimationCommand) -> None:
         """Send a complete animation command (a built-in one or a saved effect)."""

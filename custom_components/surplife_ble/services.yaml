@@ -53,6 +53,8 @@ set_animation:
             - "Twinkling stars"
             - "Stars wink"
             - "Warning"
+            - "Static gradient"
+            - "Static fill"
     speed:
       required: false
       selector:

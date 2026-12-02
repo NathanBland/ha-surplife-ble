@@ -75,7 +75,27 @@ def animation_params(command: AnimationCommand) -> dict[str, Any]:
         "density": command.density,
         "direction": command.direction,
         "animation": command.name,
+        **({"hsv": [list(record) for record in command.hsv]} if command.hsv else {}),
     }
+
+
+def _hsv(value: Any) -> tuple[tuple[int, int, int], ...] | None:
+    if value is None:
+        return None
+    if not isinstance(value, (list, tuple)) or not 1 <= len(value) <= 16:
+        raise LibraryError("hsv must hold 1 to 16 records")
+    records = []
+    for record in value:
+        if not isinstance(record, (list, tuple)) or len(record) != 3:
+            raise LibraryError("each hsv record must be (hue, saturation, value)")
+        records.append(
+            (
+                _byte(record[0], "hue", 0, 359),
+                _byte(record[1], "saturation", 0, 100),
+                _byte(record[2], "value", 0, 100),
+            )
+        )
+    return tuple(records)
 
 
 def animation_from_params(params: Mapping[str, Any], name: str | None = None) -> AnimationCommand:
@@ -88,8 +108,9 @@ def animation_from_params(params: Mapping[str, Any], name: str | None = None) ->
         brightness=_byte(params.get("brightness", 80), "brightness", 1, 100),
         speed=_byte(params.get("speed", 50), "speed", 0, 100),
         density=_byte(params.get("density", 25), "density", 0, 100),
-        direction=_byte(params.get("direction", 1), "direction", 1, 4),
+        direction=_byte(params.get("direction", 1), "direction", 1, 255),
         name=name if name is not None else params.get("animation"),
+        hsv=_hsv(params.get("hsv")),
     )
 
 

@@ -54,7 +54,7 @@ def test_animation_params_round_trip() -> None:
         {"colors": [[255, 0]]},
         {"colors": [[0, 0, 0]] * 17},
         {"brightness": 0},
-        {"direction": 5},
+        {"direction": 0},
         {"background": [1, 2, 300]},
     ],
 )
@@ -289,10 +289,10 @@ async def test_segment_lamp_save_errors(ha: SimpleNamespace, tmp_path: Path) -> 
     coordinator, _fake, light = await segment_light(ha, tmp_path)
     await light.async_turn_on(white=255)
     with pytest.raises(HomeAssistantError, match="nothing to save"):
-        await call(light, ha, "save_effect", name="Party")
+        await call(light, ha, "save_effect", name="Bash")
     await coordinator.async_set_animation("Wave")
     with pytest.raises(HomeAssistantError, match="only for curtain"):
-        await call(light, ha, "save_effect", name="Party", source="/x.gif")
+        await call(light, ha, "save_effect", name="Bash", source="/x.gif")
     with pytest.raises(HomeAssistantError, match="built-in"):
         await call(light, ha, "save_effect", name="wave")
     with pytest.raises(HomeAssistantError, match="no saved effect"):
@@ -305,12 +305,12 @@ async def test_delete_effect_removes_it_from_the_list(
 ) -> None:
     coordinator, _fake, light = await segment_light(ha, tmp_path)
     await coordinator.async_set_animation("Wave")
-    await call(light, ha, "save_effect", name="Party")
-    await call(light, ha, "delete_effect", name="party")
+    await call(light, ha, "save_effect", name="Bash")
+    await call(light, ha, "delete_effect", name="bash")
     light._async_update_attrs()
-    assert "Party" not in light._attr_effect_list
+    assert "Bash" not in light._attr_effect_list
     with pytest.raises(HomeAssistantError, match="no saved effect"):
-        await call(light, ha, "delete_effect", name="Party")
+        await call(light, ha, "delete_effect", name="Bash")
 
 
 @pytest.mark.asyncio
@@ -318,7 +318,7 @@ async def test_lights_without_a_library_refuse_saving(ha: SimpleNamespace) -> No
     coordinator, _fake = await make_dx23012(ha)
     light = ha.light.SurplifeLight(coordinator, FakeEntry())
     with pytest.raises(HomeAssistantError, match="saved effects need"):
-        await call(light, ha, "save_effect", name="Party")
+        await call(light, ha, "save_effect", name="Bash")
 
 
 # ---------------------------------------------------------------------------

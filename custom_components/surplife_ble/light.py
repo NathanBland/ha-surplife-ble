@@ -43,6 +43,7 @@ from .core.library import (
     segments_from_params,
     segments_params,
 )
+from .core.moods import MOOD_NAMES
 from .core.presets import PRESET_NAMES, matching_preset
 from .core.products import product_for
 
@@ -259,6 +260,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 EFFECT_OFF,
                 *PRESET_NAMES,
                 *ANIMATION_NAMES,
+                *MOOD_NAMES,
                 *self._saved_names(),
             ]
             animation_name = self.coordinator.animation_name()
@@ -327,6 +329,11 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 await self.coordinator.async_set_preset(effect, requested_brightness)
             elif effect in ANIMATION_NAMES:
                 await self._async_animate(effect, brightness=requested_brightness)
+            elif effect in MOOD_NAMES:
+                try:
+                    await self.coordinator.async_set_mood(effect, requested_brightness)
+                except (RuntimeError, ValueError) as err:
+                    raise HomeAssistantError(str(err)) from err
             else:
                 raise HomeAssistantError(f"unknown effect {effect}")
         elif effect == EFFECT_OFF and ATTR_RGB_COLOR not in kwargs:
@@ -467,7 +474,13 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
 
     def _builtin_effect_names(self) -> list[str]:
         """Names a saved effect may not take (on any kind of light)."""
-        return [EFFECT_OFF, *PRESET_NAMES, *ANIMATION_NAMES, *curtain_c2.effect_list()]
+        return [
+            EFFECT_OFF,
+            *PRESET_NAMES,
+            *ANIMATION_NAMES,
+            *MOOD_NAMES,
+            *curtain_c2.effect_list(),
+        ]
 
     def _require_library(self) -> Any:
         library = self.coordinator.library

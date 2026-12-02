@@ -654,15 +654,18 @@ def _e1_record(rgb: Sequence[int], brightness: int) -> bytes:
         clamp(green, 0, 255) / 255,
         clamp(blue, 0, 255) / 255,
     )
-    hue = round(h * 360) % 360
-    saturation = clamp(round(s * 100), 0, 100)
-    packed_hs = hue << 7 | saturation
+    return _e1_hsv_record(round(h * 360) % 360, round(s * 100), brightness)
+
+
+def _e1_hsv_record(hue: int, saturation: int, value: int) -> bytes:
+    """An E1 ``A1 <hs hi> <hs lo> <value>`` record (hue 0-359, the rest 0-100)."""
+    packed_hs = clamp(hue, 0, 359) << 7 | clamp(saturation, 0, 100)
     return bytes(
         (
             IOTBT_CMD_E1_SEGMENT_RECORD,
             (packed_hs >> 8) & 0xFF,
             packed_hs & 0xFF,
-            clamp(brightness, 0, 100),
+            clamp(value, 0, 100),
         )
     )
 
@@ -804,6 +807,7 @@ def iotbt_e1_animation(
     density: int = 25,
     direction: int = 1,
     model_expand: int = 0,
+    hsv: Sequence[Sequence[int]] | None = None,
 ) -> bytes:
     """Build the app's E1 01 symphony animation command.
 
@@ -814,12 +818,21 @@ def iotbt_e1_animation(
 
     Records are the E1 03 ``A1 <hs hi> <hs lo> <value>`` form. Brightness,
     speed and density are 0-100; direction 1 is right and 2 is left.
-    Decoded from the app but not yet confirmed on a lamp.
+    ``hsv`` replaces ``colors`` with the app's own (hue, saturation, value)
+    records, so app scenes replay byte for byte.
     """
     if not 1 <= model <= 255:
         raise ValueError("model must be between 1 and 255")
-    if not 1 <= len(colors) <= IOTBT_ANIMATION_MAX_COLORS:
+    if hsv is not None:
+        if not 1 <= len(hsv) <= IOTBT_ANIMATION_MAX_COLORS:
+            raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colours")
+        if any(len(record) != 3 for record in hsv):
+            raise ValueError("each hsv record must be (hue, saturation, value)")
+        records = [_e1_hsv_record(*record) for record in hsv]
+    elif not 1 <= len(colors) <= IOTBT_ANIMATION_MAX_COLORS:
         raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colours")
+    else:
+        records = [_e1_color_record(rgb) for rgb in colors]
     header = bytes(
         (
             IOTBT_CMD_E1_PREFIX,
@@ -837,6 +850,6 @@ def iotbt_e1_animation(
     return (
         header
         + _e1_color_record(background)
-        + bytes((len(colors),))
-        + b"".join(_e1_color_record(rgb) for rgb in colors)
+        + bytes((len(records),))
+        + b"".join(records)
     )
