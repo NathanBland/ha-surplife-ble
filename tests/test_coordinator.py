@@ -48,6 +48,14 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
             self.listener_updates = 0
             self.last_update_success = True
             self.data = None
+            self._listeners: dict[int, object] = {}
+            self.scheduled: timedelta | None = None
+
+        def _async_unsub_refresh(self) -> None:
+            self.scheduled = None
+
+        def _schedule_refresh(self) -> None:
+            self.scheduled = self.update_interval
 
         async def async_request_refresh(self) -> None:
             return None
@@ -424,6 +432,22 @@ async def test_unreachable_unresolved_device_retries_on_every_poll(
 
 
 @pytest.mark.asyncio
+async def test_failed_poll_does_not_block_commands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module, coordinator, client = _unreachable_coordinator(monkeypatch)
+    coordinator.data = None
+    with pytest.raises(module.ConnectionFailed):
+        await coordinator._async_update_data()
+    assert coordinator._connect_failed_at is None
+    # The next command makes its own connection attempts instead of failing at once.
+    client.hang_attempts = 0
+    state = await coordinator._async_command("set_power", False)
+    assert state.power is False
+    assert client.connects == 2
+
+
+@pytest.mark.asyncio
 async def test_poll_reconnects_during_command_cooldown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -666,6 +690,25 @@ async def test_dynamic_disconnect_delay_update(
     await coordinator.async_apply_options(15, 0)
     assert coordinator.update_interval is None
     await coordinator.async_disconnect()
+
+
+@pytest.mark.asyncio
+async def test_changed_idle_poll_replaces_the_scheduled_refresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_coordinator(monkeypatch)
+    coordinator = module.SurplifeCoordinator(FakeHass(), OnDemandEntry())
+    # No entity is listening yet, so nothing gets scheduled.
+    await coordinator.async_apply_options(30, 1)
+    assert coordinator.scheduled is None
+
+    coordinator._listeners[1] = object()
+    coordinator.scheduled = timedelta(minutes=5)
+    await coordinator.async_apply_options(30, 1)
+    assert coordinator.scheduled == timedelta(minutes=1)
+    # Turning the idle poll off cancels the refresh that was waiting.
+    await coordinator.async_apply_options(30, 0)
+    assert coordinator.scheduled is None
 
 
 def test_idle_poll_option_sets_on_demand_interval(

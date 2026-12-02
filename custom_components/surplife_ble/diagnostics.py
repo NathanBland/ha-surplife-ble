@@ -26,6 +26,7 @@ async def async_get_config_entry_diagnostics(
         },
         "connection_mode": "persistent" if coordinator.keep_connected else "on_demand",
         "disconnect_delay": coordinator.disconnect_delay,
+        "idle_poll_interval": coordinator.idle_poll_minutes,
         "connected": coordinator.client is not None and coordinator.client.connected,
         "state": {
             "power": state.power if state else None,

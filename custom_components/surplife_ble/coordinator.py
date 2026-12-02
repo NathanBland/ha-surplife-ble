@@ -63,7 +63,8 @@ _CONNECT_ATTEMPT_TIMEOUT_SECONDS = 15.0
 _COMMAND_CONNECT_ATTEMPTS = 2
 # After a command runs out of connection attempts, commands fail at once for
 # this long instead of each making its own attempts behind the device lock.
-# Polls keep trying.
+# Polls keep trying, and a failed poll does not start the cooldown: an idle poll
+# that misses one route should not make the user's next command fail.
 _CONNECT_COOLDOWN_SECONDS = 30.0
 # A link can stay "connected" while the lamp stops answering. Drop it after this
 # many failed polls in a row, so the next poll makes a fresh connection.
@@ -223,6 +224,11 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._disconnect_delay = max(0, int(delay))
         self._idle_poll_minutes = max(0, int(idle_poll_minutes))
         self.update_interval = self._poll_interval()
+        # Home Assistant only reads the interval when it schedules the next
+        # refresh, so replace the one already scheduled with the old interval.
+        self._async_unsub_refresh()
+        if self.update_interval is not None and self._listeners:
+            self._schedule_refresh()
         if self.keep_connected:
             self._cancel_disconnect_timer()
             await self.async_request_refresh()
@@ -273,7 +279,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             ble_device_callback=lambda: self._current_ble_device(device) or device,
         )
 
-    async def _async_get_client(self, *, attempts: int = 1) -> LightClient:
+    async def _async_get_client(
+        self, *, attempts: int = 1, start_cooldown: bool = False
+    ) -> LightClient:
         loop = asyncio.get_running_loop()
         for attempt in range(1, attempts + 1):
             client = self._prepare_client()
@@ -296,7 +304,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
                         message,
                     )
                     continue
-                self._connect_failed_at = loop.time()
+                if start_cooldown:
+                    self._connect_failed_at = loop.time()
                 raise ConnectionFailed(
                     f"Could not connect to Bluetooth device {self.address} "
                     f"after {attempts} attempt(s): {message}"
@@ -502,7 +511,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         raise UpdateFailed(str(err) or type(err).__name__) from err
 
     async def _async_run_command(self, method: str, *args: Any, **kwargs: Any) -> None:
-        client = await self._async_get_client(attempts=_COMMAND_CONNECT_ATTEMPTS)
+        client = await self._async_get_client(
+            attempts=_COMMAND_CONNECT_ATTEMPTS, start_cooldown=True
+        )
         async with asyncio.timeout(self._operation_timeout(client)):
             if not client.resolution or not client.resolution.repeatable:
                 await client.query_state()
