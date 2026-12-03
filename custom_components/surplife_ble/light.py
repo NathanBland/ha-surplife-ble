@@ -30,22 +30,27 @@ from . import animation
 from .const import DOMAIN
 from .coordinator import SurplifeCoordinator
 from .core import curtain_c2
-from .core.animations import ANIMATION_NAMES, DIRECTIONS
+from .core.animations import ANIMATION_NAMES, DIRECTIONS, AnimationCommand
 from .core.library import (
     KIND_ANIMATION,
     KIND_FRAMES,
+    KIND_PIXELS,
     KIND_SEGMENTS,
     FrameOptions,
     LibraryEntry,
     LibraryError,
     animation_from_params,
     animation_params,
+    pixels_from_params,
+    pixels_params,
     segments_from_params,
     segments_params,
 )
-from .core.moods import MOOD_NAMES
+from .core.moods import MOOD_NAMES, mood_named
+from .core.pixels import DEFAULT_DENSITY, DEFAULT_SPEED, PIXEL_MODES, PixelCommand
 from .core.presets import PRESET_NAMES, matching_preset
 from .core.products import product_for
+from .core.protocol import IOTBT_PLAYLIST_MAX_STEPS
 
 SERVICE_SET_SEGMENTS = "set_segments"
 SERVICE_SET_ANIMATION = "set_animation"
@@ -66,6 +71,10 @@ ATTR_RESAMPLE = "resample"
 SERVICE_SAVE_EFFECT = "save_effect"
 SERVICE_DELETE_EFFECT = "delete_effect"
 SERVICE_PLAY_EFFECT = "play_effect"
+SERVICE_SET_PIXELS = "set_pixels"
+SERVICE_PLAY_PLAYLIST = "play_playlist"
+ATTR_STEPS = "steps"
+ATTR_DURATION = "duration"
 ATTR_NAME = "name"
 ATTR_SOURCE = "source"
 ATTR_FORCE_UPLOAD = "force_upload"
@@ -135,6 +144,44 @@ SAVE_EFFECT_SCHEMA = {
     ),
     vol.Optional(ATTR_RESAMPLE): vol.In(["nearest", "box", "lanczos"]),
 }
+SET_PIXELS_SCHEMA = {
+    vol.Required(ATTR_COLORS): vol.All(cv.ensure_list, vol.Length(min=1, max=255), [_RGB]),
+    vol.Optional(ATTR_MODE, default="static"): vol.In(list(PIXEL_MODES)),
+    vol.Optional(ATTR_DIRECTION, default="right"): vol.In(["right", "left"]),
+    vol.Optional(ATTR_DENSITY, default=DEFAULT_DENSITY): _PERCENT,
+    vol.Optional(ATTR_SPEED, default=DEFAULT_SPEED): _PERCENT,
+    vol.Optional(ATTR_BRIGHTNESS): vol.All(vol.Coerce(int), vol.Range(min=1, max=255)),
+}
+def _seconds(value: Any) -> int:
+    """Seconds from a number or an "HH:MM:SS" / "MM:SS" string."""
+    if isinstance(value, bool):
+        raise vol.Invalid("duration must be seconds or HH:MM:SS")
+    if isinstance(value, (int, float)):
+        return int(value)
+    try:
+        parts = [int(part) for part in str(value).strip().split(":")]
+    except ValueError as err:
+        raise vol.Invalid("duration must be seconds or HH:MM:SS") from err
+    if not 1 <= len(parts) <= 3 or any(part < 0 for part in parts):
+        raise vol.Invalid("duration must be seconds or HH:MM:SS")
+    total = 0
+    for part in parts:
+        total = total * 60 + part
+    return total
+
+
+_STEP = vol.Schema(
+    {
+        vol.Required(ATTR_EFFECT): cv.string,
+        vol.Required(ATTR_DURATION): vol.All(_seconds, vol.Range(min=1, max=0xFFFF)),
+    }
+)
+PLAY_PLAYLIST_SCHEMA = {
+    vol.Required(ATTR_STEPS): vol.All(
+        cv.ensure_list, vol.Length(min=1, max=IOTBT_PLAYLIST_MAX_STEPS), [_STEP]
+    ),
+    vol.Optional(ATTR_BRIGHTNESS): vol.All(vol.Coerce(int), vol.Range(min=1, max=255)),
+}
 DELETE_EFFECT_SCHEMA = {vol.Required(ATTR_NAME): cv.string}
 PLAY_EFFECT_SCHEMA = {
     vol.Required(ATTR_NAME): cv.string,
@@ -184,6 +231,12 @@ async def async_setup_entry(
     )
     platform.async_register_entity_service(
         SERVICE_DELETE_EFFECT, DELETE_EFFECT_SCHEMA, "async_delete_effect"
+    )
+    platform.async_register_entity_service(
+        SERVICE_SET_PIXELS, SET_PIXELS_SCHEMA, "async_set_pixels"
+    )
+    platform.async_register_entity_service(
+        SERVICE_PLAY_PLAYLIST, PLAY_PLAYLIST_SCHEMA, "async_play_playlist"
     )
     platform.async_register_entity_service(
         SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, "async_play_effect"
@@ -269,6 +322,8 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 effect = None
             elif animation_name is not None:
                 effect = animation_name
+            elif (pixels := self.coordinator.pixels) is not None:
+                effect = pixels.name
             else:
                 effect = matching_preset(segments) or self._matching_saved_segments(segments)
             self._attr_effect = effect or EFFECT_OFF
@@ -443,6 +498,66 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             background=background_color,
         )
 
+    async def async_set_pixels(
+        self,
+        colors: list[tuple[int, int, int]],
+        mode: str,
+        direction: str,
+        density: int,
+        speed: int,
+        brightness: int | None = None,
+    ) -> None:
+        """Draw one colour per LED point and animate it (entity service)."""
+        if not _supports_segments(self.coordinator):
+            raise HomeAssistantError("this light does not support pixel drawings")
+        command = PixelCommand(
+            colors=tuple(colors),
+            mode=PIXEL_MODES[mode],
+            direction=DIRECTIONS[direction],
+            density=density,
+            speed=speed,
+            brightness=100 if brightness is None else max(1, round(brightness / 255 * 100)),
+        )
+        try:
+            await self.coordinator.async_set_pixels(command)
+        except (RuntimeError, ValueError) as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def async_play_playlist(
+        self, steps: list[dict[str, Any]], brightness: int | None = None
+    ) -> None:
+        """Have the lamp cycle through scenes and animations by itself (entity service)."""
+        if not _supports_segments(self.coordinator):
+            raise HomeAssistantError("this light does not support playlists")
+        if brightness is None:
+            state = self.coordinator.data
+            brightness = state.brightness if state is not None and state.brightness else 255
+        percent = max(1, round(brightness / 255 * 100))
+        try:
+            commands = [
+                (self._playlist_command(step[ATTR_EFFECT], percent), step[ATTR_DURATION])
+                for step in steps
+            ]
+            await self.coordinator.async_play_playlist(commands)
+        except (LibraryError, RuntimeError, ValueError) as err:
+            raise HomeAssistantError(str(err)) from err
+
+    def _playlist_command(self, effect: str, percent: int) -> AnimationCommand:
+        """The animation command for a playlist step: a scene, animation or saved one."""
+        saved = self._saved_entry(effect)
+        if saved is not None and saved.kind == KIND_ANIMATION:
+            command = animation_from_params(saved.params, name=saved.name)
+        elif effect in MOOD_NAMES:
+            command = mood_named(effect).command(percent)
+        elif effect in ANIMATION_NAMES:
+            command = self.coordinator.animation_command(effect)
+        else:
+            raise HomeAssistantError(
+                f"{effect!r} cannot be a playlist step: use a scene, a built-in animation "
+                "or a saved animation"
+            )
+        return replace(command, brightness=percent)
+
     # -- saved effects -------------------------------------------------------
 
     def _library_kinds(self) -> tuple[str, ...]:
@@ -450,7 +565,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         if self.coordinator.is_curtain:
             return (KIND_FRAMES,)
         if _supports_segments(self.coordinator):
-            return (KIND_ANIMATION, KIND_SEGMENTS)
+            return (KIND_ANIMATION, KIND_SEGMENTS, KIND_PIXELS)
         return ()
 
     def _saved_names(self) -> list[str]:
@@ -506,6 +621,11 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 await self.coordinator.async_set_segments(
                     segments_from_params(entry.params), brightness
                 )
+            elif entry.kind == KIND_PIXELS:
+                pixels = pixels_from_params(entry.params, name=entry.name)
+                if percent is not None:
+                    pixels = replace(pixels, brightness=percent)
+                await self.coordinator.async_set_pixels(pixels)
             else:
                 await animation.async_play_saved(
                     self.hass,
@@ -533,9 +653,12 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                         "source and the upload options are only for curtain lights"
                     )
                 command = self.coordinator.animation
+                pixels = self.coordinator.pixels
                 colors = self.coordinator.segment_colors()
                 if command is not None:
                     kind, params = KIND_ANIMATION, animation_params(command)
+                elif pixels is not None:
+                    kind, params = KIND_PIXELS, pixels_params(pixels)
                 elif colors is not None:
                     kind, params = KIND_SEGMENTS, segments_params(colors)
                 else:

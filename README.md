@@ -135,6 +135,15 @@ Mood tabs are in the Effect list under their app names, such as *Christmas 1*, *
 suffix because a built-in effect already uses the name: *Warning (scene)* and *Candy Cane
 (scene)*. The full list is in [docs/effects-catalog.md](docs/effects-catalog.md).
 
+**Pixel drawings.** [`set_pixels`](#actions-reference) works like the app's **Scribble** page.
+It gives each LED point its own colour (black points stay off), and the lamp can play the
+drawing static, flowing, twinkling, winking or accumulating. Save a drawing with
+[`save_effect`](#saved-effects).
+
+**Playlists.** [`play_playlist`](#actions-reference) works like the app's **Playlist** page. It
+sends a list of scenes and animations, each with a duration, and the lamp cycles through them
+by itself, so Home Assistant doesn't need to stay connected.
+
 <details>
 <summary>More about segments and animations</summary>
 
@@ -312,6 +321,35 @@ data:
     - [255, 140, 0]
 ```
 
+**A drawing that flows to the left:**
+
+```yaml
+action: surplife_ble.set_pixels
+target:
+  entity_id: light.floor_lamp
+data:
+  colors: [[255, 0, 0], [0, 0, 0], [0, 255, 0], [0, 0, 0], [0, 0, 255], [0, 0, 0]]
+  mode: flowing
+  direction: left
+  speed: 40
+```
+
+**An evening playlist:**
+
+```yaml
+action: surplife_ble.play_playlist
+target:
+  entity_id: light.floor_lamp
+data:
+  steps:
+    - effect: Coffee time
+      duration: "00:10:00"
+    - effect: Starry Night Sky
+      duration: 600
+    - effect: My wave   # a saved animation
+      duration: 300
+```
+
 **A GIF on the curtain:**
 
 ```yaml
@@ -332,6 +370,8 @@ with a description.
 | --- | --- | --- |
 | `surplife_ble.set_segments` | Segment lamps | One colour per segment; a shorter list is spread evenly. Optional `brightness` (1–255). |
 | `surplife_ble.set_animation` | Segment lamps | A built-in animation with optional `speed`, `density`, `direction` (right, left, open, close), `colors`, `background_color` and `brightness`. Leaving a field out keeps the running animation's value. |
+| `surplife_ble.set_pixels` | Segment lamps | One colour per LED point (`colors`, spread evenly when shorter), played in a `mode` (static, flowing, twinkling_stars_strobe/twinkle/breathe, stars_wink_strobe/twinkle/breathe, accumulate) with `direction`, `density`, `speed` and `brightness`. |
+| `surplife_ble.play_playlist` | Segment lamps | Up to 16 `steps`, each an `effect` (an app scene, a built-in animation or a saved animation) and a `duration` (seconds or HH:MM:SS). The lamp loops through them. Optional `brightness`. |
 | `surplife_ble.save_effect` | Segment lamps, curtains | Save the current look, or a curtain picture (`source`), under `name`. |
 | `surplife_ble.play_effect` | Segment lamps, curtains | Play a saved effect; `force_upload` re-uploads a curtain picture. |
 | `surplife_ble.delete_effect` | Segment lamps, curtains | Delete a saved effect. |

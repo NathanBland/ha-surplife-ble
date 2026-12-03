@@ -29,9 +29,11 @@ from .models import (
     TrafficRecord,
     rgb_state_matches,
 )
+from .pixels import PixelCommand, stretch
 from .protocol import (
     CURTAIN_C2_CODEC,
     IOTBT_COMMAND_FAMILY,
+    IOTBT_PIXEL_POINTS,
     IOTBT_SEGMENT_COUNT,
     SYMPHONY_CONFIG_QUERY,
     ProbeFrame,
@@ -47,6 +49,8 @@ from .protocol import (
     frame_for_transport,
     iotbt_3b_white,
     iotbt_e1_animation,
+    iotbt_e1_pixels,
+    iotbt_e1_playlist,
     iotbt_e1_segment_rgb,
     iotbt_e1_segments,
     iotbt_power,
@@ -127,6 +131,7 @@ class LightClient:
         # Per-segment colours last sent, kept across state refreshes.
         self._segments: tuple[tuple[int, int, int], ...] | None = None
         self._animation: AnimationCommand | None = None
+        self._pixels: PixelCommand | None = None
         # IOTBT curtain only: the device never reports color or brightness, so the last
         # color sent is remembered here as assumed state.
         self._curtain_rgb: tuple[int, int, int] | None = None
@@ -651,6 +656,7 @@ class LightClient:
         if state.animation_model != self._animation.model:
             # The lamp left the animation (another app, a remote, a power cycle).
             self._animation = None
+            self._pixels = None
             return
         # The lamp reports the first colour's value, not the animation
         # brightness, so keep the commanded brightness.
@@ -826,6 +832,7 @@ class LightClient:
         )
         self._segments = stretched  # type: ignore[assignment]
         self._animation = None
+        self._pixels = None
         self.state = LightState(
             power=True,
             rgb=stretched[0],  # type: ignore[arg-type]
@@ -877,6 +884,7 @@ class LightClient:
         )
         self._segments = None
         self._animation = None
+        self._pixels = None
         commanded = LightState(
             power=True,
             animation_model=command.model,
@@ -901,6 +909,108 @@ class LightClient:
                     "Lamp reports model %s after sending %s", reply.animation_model, command.model
                 )
         self._animation = command
+        self.state = commanded
+
+    @property
+    def point_count(self) -> int:
+        """LED points to address in a pixel drawing: the strip profile, else the app's 29."""
+        if self.strip_profile is not None and self.strip_profile.point_count:
+            return min(self.strip_profile.point_count, 255)
+        return IOTBT_PIXEL_POINTS
+
+    @property
+    def pixels(self) -> PixelCommand | None:
+        """The pixel drawing last sent, or None after any other command."""
+        return self._pixels
+
+    def _require_symphony(self, what: str) -> ProbeFrame:
+        resolution, probe = self._require_control_resolution()
+        if resolution.codec != "iotbt-ea81":
+            raise RuntimeError(f"{what} need an IOTBT symphony lamp")
+        return probe
+
+    def _commanded_state(self, rgb: tuple[int, int, int], brightness: int) -> LightState:
+        resolution = self.resolution
+        assert resolution is not None
+        return LightState(
+            power=True,
+            rgb=rgb,
+            brightness=round(brightness * 255 / 100),
+            white=0,
+            model_num=resolution.model_num,
+            firmware_version=resolution.firmware_version,
+            product_id=resolution.product_id,
+            assumed=True,
+        )
+
+    async def set_pixels(self, command: PixelCommand) -> None:
+        """Draw one colour per LED point with an E1 04 frame (the app's Scribble)."""
+        probe = self._require_symphony("pixel drawings")
+        brightness = max(1, min(100, command.brightness))
+        command = replace(command, brightness=brightness)
+        points = stretch(command.colors, self.point_count)
+        self._flush_notifications()
+        await self._send_inner(
+            iotbt_e1_pixels(
+                points,
+                mode=command.mode,
+                direction=command.direction,
+                density=command.density,
+                speed=command.speed,
+                brightness=brightness,
+            ),
+            probe.transport,
+            note=f"set pixels e1 04 mode {command.mode}",
+            command_family=IOTBT_COMMAND_FAMILY,
+        )
+        lit = next((rgb for rgb in points if any(rgb)), points[0])
+        self._segments = None
+        self._animation = None
+        self.state = self._commanded_state(lit, brightness)
+        reply = await self.query_state(response_timeout=0.75, allow_reads=False)
+        if reply is not None:
+            _LOGGER.debug("State while drawing pixels: %s", reply.raw_hex)
+        self._pixels = command
+        self.state = self._commanded_state(lit, brightness)
+
+    async def play_playlist(self, steps: Sequence[tuple[AnimationCommand, int]]) -> None:
+        """Have the lamp cycle through animations itself with an E1 02 playlist."""
+        probe = self._require_symphony("playlists")
+        encoded = []
+        for command, seconds in steps:
+            encoded.append(
+                (
+                    iotbt_e1_animation(
+                        command.model,
+                        command.colors,
+                        background=command.background,
+                        brightness=max(1, min(100, command.brightness)),
+                        speed=command.speed,
+                        density=command.density,
+                        direction=command.direction,
+                        model_expand=command.model_expand,
+                        hsv=command.hsv,
+                    ),
+                    seconds,
+                )
+            )
+        payload = iotbt_e1_playlist(encoded)
+        self._flush_notifications()
+        await self._send_inner(
+            payload,
+            probe.transport,
+            note=f"play playlist e1 02 ({len(steps)} steps)",
+            command_family=IOTBT_COMMAND_FAMILY,
+        )
+        self._segments = None
+        self._animation = None
+        self._pixels = None
+        first = steps[0][0]
+        commanded = self._commanded_state(first.colors[0], max(1, min(100, first.brightness)))
+        self.state = commanded
+        reply = await self.query_state(response_timeout=0.75, allow_reads=False)
+        if reply is not None:
+            _LOGGER.debug("State while playing a playlist: %s", reply.raw_hex)
         self.state = commanded
 
     async def set_rgb(
@@ -933,6 +1043,7 @@ class LightClient:
             expected_brightness = round(brightness * 255 / 100)
             self._segments = None
             self._animation = None
+            self._pixels = None
             self._flush_notifications()
             await self._send_inner(
                 payload,
@@ -1024,6 +1135,7 @@ class LightClient:
             payload = iotbt_3b_white(brightness)
             self._segments = None
             self._animation = None
+            self._pixels = None
             await self._send_inner(
                 payload,
                 probe.transport,

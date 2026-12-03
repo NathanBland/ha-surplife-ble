@@ -8,6 +8,8 @@ Each entry has a kind:
 - ``animation``: a built-in symphony animation with its colours, speed, density,
   direction and background (the full ``E1 01`` command). Replays instantly.
 - ``segments``: one colour per segment (``E1 03``). Replays instantly.
+- ``pixels``: a drawing with one colour per LED point and its play mode
+  (``E1 04``, the app's Scribble). Replays instantly.
 - ``frames``: a picture or GIF for a curtain. Replaying it uploads it to the
   curtain's flash (about 30 s, and it wears the flash) unless it is already there.
 
@@ -24,13 +26,15 @@ from typing import Any
 
 from .animations import AnimationCommand
 from .curtain_c2 import CONTROLLER_SIDES, MAX_UPLOAD_FRAMES
+from .pixels import PIXEL_MODES, PixelCommand
 
 RGB = tuple[int, int, int]
 
 KIND_ANIMATION = "animation"
 KIND_SEGMENTS = "segments"
 KIND_FRAMES = "frames"
-KINDS = (KIND_ANIMATION, KIND_SEGMENTS, KIND_FRAMES)
+KIND_PIXELS = "pixels"
+KINDS = (KIND_ANIMATION, KIND_SEGMENTS, KIND_FRAMES, KIND_PIXELS)
 
 MAX_NAME_LENGTH = 40
 MAX_ENTRIES = 100
@@ -120,6 +124,31 @@ def segments_params(colors: Iterable[RGB]) -> dict[str, Any]:
 
 def segments_from_params(params: Mapping[str, Any]) -> list[RGB]:
     return list(_colors(params.get("colors"), "colors", minimum=1, maximum=256))
+
+
+def pixels_params(command: PixelCommand) -> dict[str, Any]:
+    """The stored form of a pixel drawing."""
+    return {
+        "colors": [list(rgb) for rgb in command.colors],
+        "mode": command.mode,
+        "direction": command.direction,
+        "density": command.density,
+        "speed": command.speed,
+        "brightness": command.brightness,
+    }
+
+
+def pixels_from_params(params: Mapping[str, Any], name: str | None = None) -> PixelCommand:
+    """Rebuild and check a pixel drawing; ``name`` labels it as the saved effect."""
+    return PixelCommand(
+        colors=_colors(params.get("colors"), "colors", minimum=1, maximum=255),
+        mode=_byte(params.get("mode", 0), "mode", 0, max(PIXEL_MODES.values())),
+        direction=_byte(params.get("direction", 1), "direction", 1, 2),
+        density=_byte(params.get("density", 80), "density", 0, 100),
+        speed=_byte(params.get("speed", 50), "speed", 0, 100),
+        brightness=_byte(params.get("brightness", 100), "brightness", 1, 100),
+        name=name,
+    )
 
 
 @dataclass(frozen=True)
@@ -212,6 +241,8 @@ class LibraryEntry:
             animation_from_params(self.params)
         elif self.kind == KIND_SEGMENTS:
             segments_from_params(self.params)
+        elif self.kind == KIND_PIXELS:
+            pixels_from_params(self.params)
         elif self.kind == KIND_FRAMES:
             FrameOptions.from_dict(self.params)
             if self.source != source_file_name(self.id, self.source or ""):

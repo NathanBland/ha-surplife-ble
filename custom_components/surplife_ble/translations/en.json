@@ -233,6 +233,50 @@
           "description": "Curtain only: upload the picture even if Home Assistant thinks it is already in the curtain's flash, for example after the app uploaded something else. Takes about 30 seconds and writes the flash."
         }
       }
+    },
+    "set_pixels": {
+      "name": "Set pixels",
+      "description": "Draw one color per LED point, like the app's Scribble page, and have the lamp animate the drawing. A shorter list is stretched evenly across the points; black points stay off.",
+      "fields": {
+        "colors": {
+          "name": "Colors",
+          "description": "A list of [red, green, blue] colors, one per point in strip order."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "How the lamp plays the drawing."
+        },
+        "direction": {
+          "name": "Direction",
+          "description": "Which way flowing and accumulate move."
+        },
+        "density": {
+          "name": "Density",
+          "description": "Effect density, 0-100."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "Effect speed, 0-100."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Brightness of the drawing, 1-255. Defaults to full."
+        }
+      }
+    },
+    "play_playlist": {
+      "name": "Play playlist",
+      "description": "Send a list of scenes and animations that the lamp cycles through by itself, each for its own duration, like the app's Playlist page.",
+      "fields": {
+        "steps": {
+          "name": "Steps",
+          "description": "Up to 16 steps, each with an effect (an app scene, a built-in animation or a saved animation) and a duration in seconds or HH:MM:SS."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Brightness for every step, 1-255. Defaults to the light's brightness."
+        }
+      }
     }
   },
   "entity": {
@@ -247,6 +291,19 @@
       "options": {
         "left": "Left",
         "right": "Right"
+      }
+    },
+    "pixel_mode": {
+      "options": {
+        "static": "Static",
+        "flowing": "Flowing",
+        "twinkling_stars_strobe": "Twinkling stars: strobe",
+        "twinkling_stars_twinkle": "Twinkling stars: twinkle",
+        "twinkling_stars_breathe": "Twinkling stars: breathe",
+        "stars_wink_strobe": "Stars wink: strobe",
+        "stars_wink_twinkle": "Stars wink: twinkle",
+        "stars_wink_breathe": "Stars wink: breathe",
+        "accumulate": "Accumulate"
       }
     }
   }

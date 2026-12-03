@@ -43,7 +43,9 @@ from .core.client import LightClient
 from .core.library import FrameOptions, upload_digest
 from .core.models import LightState, apply_assumed_rgb, rgb_state_matches
 from .core.moods import mood_named
+from .core.pixels import PixelCommand
 from .core.presets import preset_colors
+from .core.protocol import IOTBT_PIXEL_POINTS
 
 if TYPE_CHECKING:
     from .library import EffectLibrary
@@ -691,6 +693,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             return None
         if self.animation is not None or state.animation_model is not None:
             return None
+        if self.pixels is not None:
+            return None
         segments = self.client.segments if self.client is not None else None
         if segments is not None:
             return [tuple(rgb) for rgb in segments]  # type: ignore[misc]
@@ -732,13 +736,37 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         background: tuple[int, int, int] | None = None,
     ) -> None:
         """Start a built-in animation; unset options keep the running animation's."""
+        await self.async_send_animation(
+            self.animation_command(
+                name,
+                brightness=brightness,
+                speed=speed,
+                density=density,
+                direction=direction,
+                colors=colors,
+                background=background,
+            )
+        )
+
+    def animation_command(
+        self,
+        name: str,
+        *,
+        brightness: int | None = None,
+        speed: int | None = None,
+        density: int | None = None,
+        direction: str | None = None,
+        colors: list[tuple[int, int, int]] | None = None,
+        background: tuple[int, int, int] | None = None,
+    ) -> AnimationCommand:
+        """The command for a built-in animation; unset options keep the running one's."""
         animation = animation_named(name)
         current = self.animation
         if brightness is None:
             brightness = self.data.brightness if self.data and self.data.brightness else 255
         if direction is not None and direction not in DIRECTIONS:
             raise ValueError(f"unknown direction {direction!r}")
-        command = AnimationCommand(
+        return AnimationCommand(
             model=animation.model,
             colors=tuple(colors) if colors else (current.colors if current else DEFAULT_COLORS),
             background=background or (current.background if current else (0, 0, 0)),
@@ -753,7 +781,6 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             model_expand=animation.model_expand,
             name=animation.name,
         )
-        await self.async_send_animation(command)
 
     async def async_set_mood(self, name: str, brightness: int | None = None) -> None:
         """Play one of the app's scenes; ``brightness`` is 0-255 (default: the light's)."""
@@ -767,6 +794,31 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         if self.data is not None and self.data.power is False:
             await self.async_set_power(True)
         await self._async_command("set_animation", command)
+        self._clear_assumed_rgb()
+
+    @property
+    def pixels(self) -> PixelCommand | None:
+        """The pixel drawing this integration sent, while nothing else replaced it."""
+        if self.client is None or self.data is None or self.data.power is False:
+            return None
+        return getattr(self.client, "pixels", None)
+
+    @property
+    def point_count(self) -> int:
+        return self.client.point_count if self.client is not None else IOTBT_PIXEL_POINTS
+
+    async def async_set_pixels(self, command: PixelCommand) -> None:
+        """Draw one colour per LED point (the app's Scribble)."""
+        if self.data is not None and self.data.power is False:
+            await self.async_set_power(True)
+        await self._async_command("set_pixels", command)
+        self._clear_assumed_rgb()
+
+    async def async_play_playlist(self, steps: list[tuple[AnimationCommand, int]]) -> None:
+        """Have the lamp cycle through animations, each for its number of seconds."""
+        if self.data is not None and self.data.power is False:
+            await self.async_set_power(True)
+        await self._async_command("play_playlist", steps)
         self._clear_assumed_rgb()
 
     async def async_set_segment_color(self, index: int, rgb: tuple[int, int, int]) -> None:

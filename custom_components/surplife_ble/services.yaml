@@ -265,3 +265,73 @@ play_effect:
       default: false
       selector:
         boolean:
+
+set_pixels:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    colors:
+      required: true
+      example: "[[255, 0, 0], [0, 0, 0], [0, 0, 255]]"
+      selector:
+        object:
+    mode:
+      default: "static"
+      selector:
+        select:
+          translation_key: pixel_mode
+          options:
+            - "static"
+            - "flowing"
+            - "twinkling_stars_strobe"
+            - "twinkling_stars_twinkle"
+            - "twinkling_stars_breathe"
+            - "stars_wink_strobe"
+            - "stars_wink_twinkle"
+            - "stars_wink_breathe"
+            - "accumulate"
+    direction:
+      default: "right"
+      selector:
+        select:
+          options:
+            - "right"
+            - "left"
+    density:
+      default: 80
+      selector:
+        number:
+          min: 0
+          max: 100
+    speed:
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+    brightness:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 255
+
+play_playlist:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    steps:
+      required: true
+      example: '[{"effect": "Christmas 1", "duration": 60}, {"effect": "Wave", "duration": "00:02:00"}]'
+      selector:
+        object:
+    brightness:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 255
