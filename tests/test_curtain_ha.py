@@ -1325,3 +1325,95 @@ async def test_animation_speed_failures_become_home_assistant_errors(
     monkeypatch.setattr(coordinator, "async_play_animation", _fail)
     with pytest.raises(HomeAssistantError):
         await speed.async_set_native_value(40)
+
+
+@pytest.mark.asyncio
+async def test_resolve_media_signs_relative_url_with_process_play_media_url(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    hass = FakeHass()
+    raw_gif = gif(tmp_path / "signed.gif", [(255, 0, 0)]).read_bytes()
+
+    ha.media.process_url = lambda _hass, url: f"{url}?authSig=tok"
+    media_id = "media-source://media_source/local/signed.gif"
+    ha.media.resolved[media_id] = ha.PlayMedia("/media/local/signed.gif", "image/gif")
+    ha.session.responses["http://ha.local:8123/media/local/signed.gif?authSig=tok"] = (
+        200,
+        {},
+        [raw_gif],
+    )
+    source = await ha.animation.async_resolve_media(hass, media_id, "light.test")
+    assert source.data == raw_gif
+    assert ha.media.process_url_calls == ["/media/local/signed.gif"]
+
+    ha.media.process_url = lambda _hass, url: f"https://ha.example{url}?authSig=tok2"
+    abs_id = "media-source://media_source/local/abs.gif"
+    ha.media.resolved[abs_id] = ha.PlayMedia("/media/local/abs.gif", "image/gif")
+    ha.session.responses["https://ha.example/media/local/abs.gif?authSig=tok2"] = (
+        200,
+        {},
+        [raw_gif],
+    )
+    abs_source = await ha.animation.async_resolve_media(hass, abs_id)
+    assert abs_source.data == raw_gif
+    assert ha.session.requested[-1] == "https://ha.example/media/local/abs.gif?authSig=tok2"
+
+
+@pytest.mark.asyncio
+async def test_upload_failure_clears_flash_digest(
+    ha: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from custom_components.surplife_ble.library import EffectLibrary
+
+    hass = FakeHass(config_dir=str(tmp_path))
+    coordinator, _fake = await make_curtain(ha, hass)
+    library = EffectLibrary(hass, "entry-failure")
+    await library.async_set_flash("old-digest", "old-id")
+    coordinator.library = library
+
+    async def fail_upload(*_args: Any, **_kwargs: Any) -> None:
+        raise curtain_c2.CurtainUploadError("ack failed mid-transfer")
+
+    monkeypatch.setattr(coordinator.client, "upload_curtain_animation", fail_upload)
+    with pytest.raises(curtain_c2.CurtainUploadError):
+        await coordinator.async_upload_animation(
+            [[(255, 0, 0)] * 400], mode=1, speed=50, brightness_percent=100
+        )
+    assert library.flash_digest is None
+    assert library.flash_entry_id is None
+
+
+@pytest.mark.asyncio
+async def test_async_play_saved_builds_upload_once(
+    ha: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from custom_components.surplife_ble.library import EffectLibrary
+
+    hass = FakeHass(config_dir=str(tmp_path))
+    coordinator, _fake = await make_curtain(ha, hass)
+    library = EffectLibrary(hass, "entry-once")
+    coordinator.library = library
+    raw_gif = gif(tmp_path / "saved.gif", [(0, 255, 0)]).read_bytes()
+    entry = await library.async_add(
+        "Green", "frames", {}, reserved=[], source=raw_gif, source_name="saved.gif"
+    )
+
+    build_calls = 0
+    original_build = curtain_c2.build_upload
+
+    def spy_build(*args: Any, **kwargs: Any) -> list[curtain_c2.UploadStep]:
+        nonlocal build_calls
+        build_calls += 1
+        return original_build(*args, **kwargs)
+
+    async def fast_upload(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(curtain_c2, "build_upload", spy_build)
+    monkeypatch.setattr(coordinator.client, "upload_curtain_animation", fast_upload)
+
+    uploaded = await ha.animation.async_play_saved(hass, coordinator, library, entry)
+    assert uploaded is True
+    assert build_calls == 1
+    assert library.flash_digest is not None
+    assert library.flash_entry_id == entry.id

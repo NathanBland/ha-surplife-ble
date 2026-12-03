@@ -15,13 +15,14 @@ from urllib.parse import urlparse
 
 from aiohttp import ClientTimeout
 from homeassistant.components import media_source
+from homeassistant.components.media_player import async_process_play_media_url
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import get_url
 
 from .const import DOMAIN
 from .core import curtain_c2
-from .core.library import FrameOptions, LibraryEntry, LibraryError
+from .core.library import FrameOptions, LibraryEntry, LibraryError, upload_digest
 from .errors import command_error
 
 if TYPE_CHECKING:
@@ -204,7 +205,9 @@ async def async_resolve_media(
             return AnimationSource(source.data, name)
         url = play.url
         if url.startswith("/"):
-            url = get_url(hass, allow_external=False) + url
+            url = async_process_play_media_url(hass, url)
+            if url.startswith("/"):
+                url = get_url(hass, allow_external=False) + url
         source = await _async_read_url(hass, url)
         return AnimationSource(source.data, name)
     if media_id.startswith(("http://", "https://")):
@@ -325,7 +328,8 @@ async def async_play_saved(
             flip=coordinator.flip if options.flip is None else options.flip,
         )
     )
-    digest = coordinator.upload_digest(decoded.frames)
+    steps = await coordinator.async_build_upload(decoded.frames)
+    digest = upload_digest(step.payload for step in steps)
     upload = force_upload or digest != library.flash_digest
     try:
         if upload:
@@ -337,6 +341,7 @@ async def async_play_saved(
                 title=entry.name,
                 preview_png=decoded.preview_png,
                 entry_id=entry.id,
+                steps=steps,
             )
         else:
             await coordinator.async_play_animation(

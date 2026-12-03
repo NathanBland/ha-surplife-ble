@@ -42,6 +42,7 @@ class SurplifeProduct:
     category: str
     protocols: tuple[str, ...]
     state_protocols: tuple[str, ...]
+    external_flash: bool = False
 
     @property
     def supports_segments(self) -> bool:
@@ -209,12 +210,14 @@ PRODUCTS: dict[int, SurplifeProduct] = {
         "hc3",
         ("common", "common1_0", "common2_0", "curtainLightE2"),
         ("wifibleSymphonyCurtainLight",),
+        external_flash=True,
     ),
     173: SurplifeProduct(
         173,
         "hc3",
         ("common", "common1_0", "common2_0", "curtainLightE2"),
         ("wifibleSymphonyCurtainLight",),
+        external_flash=True,
     ),
     174: SurplifeProduct(
         174,
@@ -258,6 +261,51 @@ PRODUCTS: dict[int, SurplifeProduct] = {
     ),
     225: SurplifeProduct(225, "xdd", ("cct_xdd", "common"), ("wifibleCCTDrive",)),
     226: SurplifeProduct(226, "xdd", ("common",), ("wifibleCCTDrive",)),
+    # Additional 20x20 / dynamic-size external_flash curtainLightE2 products from 60_surplife.js
+    # (194 / 0x00C2 is handled via CURTAIN_C2_PRODUCT_ID above).
+    # Fixed non-20x20 curtainLightE2 IDs (97, 111, 112, 136-138, 199, 234-236, 516, 525) are
+    # left out until non-20x20 matrix dimensions are supported.
+    **{
+        pid: SurplifeProduct(
+            pid,
+            "hc3",
+            ("common", "common1_0", "common2_0", "curtainLightE2"),
+            ("wifibleSymphonyCurtainLight",),
+            external_flash=True,
+        )
+        for pid in (
+            113,
+            117,
+            123,
+            230,
+            247,
+            555,
+            569,
+            570,
+            600,
+            603,
+            606,
+            610,
+            611,
+            612,
+            617,
+            625,
+            626,
+            627,
+            629,
+            640,
+            641,
+            651,
+            653,
+            654,
+            655,
+            665,
+            668,
+            669,
+            670,
+            671,
+        )
+    },
 }
 
 
@@ -283,6 +331,10 @@ def curtain_product(product_id: int | None) -> str | None:
     if product_id == CURTAIN_C2_PRODUCT_ID:
         return CURTAIN_VERIFIED
     product = product_for(product_id)
-    if product is not None and "curtainLightE2" in product.protocols:
+    if (
+        product is not None
+        and product.external_flash
+        and "curtainLightE2" in product.protocols
+    ):
         return CURTAIN_EXPERIMENTAL
     return None

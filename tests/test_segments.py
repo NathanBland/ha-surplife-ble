@@ -19,9 +19,12 @@ from custom_components.surplife_ble.core.framing import (
     wrap_magichome,
 )
 from custom_components.surplife_ble.core.products import (
+    CURTAIN_EXPERIMENTAL,
+    CURTAIN_VERIFIED,
     PRODUCTS,
     TIER_RECOGNIZED,
     TIER_SYMPHONY_E1,
+    curtain_product,
     is_symphony_e1_product,
     product_for,
 )
@@ -395,3 +398,18 @@ async def test_set_segments_keeps_commanded_state_over_stale_reply() -> None:
         assert client.state.rgb == (0, 0, 255)
         assert client.state.assumed
         assert client.state.segments == client.segments
+
+
+def test_curtain_product_requires_external_flash() -> None:
+    assert curtain_product(194) == CURTAIN_VERIFIED
+    assert curtain_product(172) == CURTAIN_EXPERIMENTAL
+    assert curtain_product(173) == CURTAIN_EXPERIMENTAL
+    assert curtain_product(671) == CURTAIN_EXPERIMENTAL
+    assert curtain_product(174) is None
+    assert curtain_product(179) is None
+    assert curtain_product(97) is None
+    assert curtain_product(199) is None
+    assert PRODUCTS[172].external_flash is True
+    assert PRODUCTS[671].external_flash is True
+    assert PRODUCTS[174].external_flash is False
+    assert PRODUCTS[179].external_flash is False

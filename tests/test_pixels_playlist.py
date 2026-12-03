@@ -179,3 +179,29 @@ async def test_play_playlist(ha: SimpleNamespace, tmp_path: Path) -> None:
 
     with pytest.raises(HomeAssistantError):
         await call(light, ha, "play_playlist", steps=[{"effect": "Rainbow", "duration": 5}])
+
+
+@pytest.mark.asyncio
+async def test_set_brightness_keeps_pixels_and_poll_clears_on_white(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    coordinator, fake, light = await segment_light(ha, tmp_path)
+    points = my_diy_points()
+    await call(light, ha, "set_pixels", colors=points, mode="flowing", direction="left")
+    assert coordinator.client.pixels is not None
+    assert coordinator.client.pixels.brightness == 100
+    fake.writes.clear()
+
+    await light.async_turn_on(brightness=102)
+    payload = sent_e1(fake, 0x04)[8:]
+    assert not any(data[8:10] == b"\xe1\x03" for _u, data, _r in fake.writes)
+    assert payload == iotbt_e1_pixels(
+        stretch(points, 29), mode=1, direction=2, density=80, speed=50, brightness=40
+    )
+    assert coordinator.client.pixels is not None
+    assert coordinator.client.pixels.brightness == 40
+
+    # When the lamp leaves pixel mode (e.g. external switch to white mode), pixels clear.
+    fake.state = bytes.fromhex("ea810100aa0923256f32f0006464006405001dffffffff01000000")
+    await coordinator.client.query_state(response_timeout=0.5)
+    assert coordinator.client.pixels is None

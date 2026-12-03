@@ -61,6 +61,8 @@ from .core.protocol import IOTBT_PIXEL_POINTS
 from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from .library import EffectLibrary
 
 _LOGGER = logging.getLogger(__name__)
@@ -1087,6 +1089,14 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         )
         self._request_confirmation()
 
+    async def async_build_upload(
+        self, frames: list[list[tuple[int, int, int]]]
+    ) -> list[curtain_c2.UploadStep]:
+        """Build and calibrate upload steps off the event loop."""
+        return await self.hass.async_add_executor_job(
+            curtain_c2.build_upload, frames, self.calibration
+        )
+
     async def async_upload_animation(
         self,
         frames: list[list[tuple[int, int, int]]],
@@ -1097,22 +1107,31 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         title: str | None = None,
         preview_png: bytes | None = None,
         entry_id: str | None = None,
+        steps: Sequence[curtain_c2.UploadStep] | None = None,
     ) -> None:
         """Write frames to the curtain's flash and play them. This wears the flash.
 
         ``title`` and ``preview_png`` are kept in memory for the Screen entities.
         ``entry_id`` is the saved effect the frames come from, if any.
         """
-        digest = self.upload_digest(frames)
-        await self._async_command(
-            "upload_curtain_animation",
-            frames,
-            _timeout=_UPLOAD_TIMEOUT_SECONDS,
-            _retry=False,
-            mode=mode,
-            speed=speed,
-            brightness=brightness_percent,
-        )
+        if steps is None:
+            steps = await self.async_build_upload(frames)
+        digest = upload_digest(step.payload for step in steps)
+        try:
+            await self._async_command(
+                "upload_curtain_animation",
+                frames,
+                _timeout=_UPLOAD_TIMEOUT_SECONDS,
+                _retry=False,
+                mode=mode,
+                speed=speed,
+                brightness=brightness_percent,
+                steps=steps,
+            )
+        except Exception:
+            if self.library is not None:
+                await self.library.async_set_flash(None, None)
+            raise
         self._last_animation_speed = speed
         self.set_preview(title, preview_png)
         if self.library is not None:
