@@ -152,6 +152,11 @@ class FakePlatform:
     def async_register_entity_service(self, name: str, schema: Any, method: str) -> None:
         self.services[name] = (schema, method)
 
+    def async_register_platform_entity_service(
+        self, _hass: Any, _domain: str, name: str, *, schema: Any, func: str, **_kwargs: Any
+    ) -> None:
+        self.services[name] = (schema, func)
+
 
 def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Install fake ``homeassistant`` modules and import the integration modules."""
@@ -341,6 +346,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ),
         "homeassistant.components.light": _module(
             "homeassistant.components.light",
+            DOMAIN="light",
             ATTR_BRIGHTNESS="brightness",
             ATTR_EFFECT="effect",
             EFFECT_OFF="off",
@@ -413,6 +419,12 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             UpdateFailed=UpdateFailed,
             CoordinatorEntity=CoordinatorEntity,
         ),
+        "homeassistant.helpers.service": _module(
+            "homeassistant.helpers.service",
+            async_register_platform_entity_service=lambda *a, **k: (
+                modules_platform[0].async_register_platform_entity_service(*a, **k)
+            ),
+        ),
         "homeassistant.helpers.storage": _module("homeassistant.helpers.storage", Store=FakeStore),
         "homeassistant.helpers.aiohttp_client": _module(
             "homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda _hass: session
@@ -426,6 +438,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             boolean=boolean,
             byte=vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
             ensure_list=lambda value: value if isinstance(value, list) else [value],
+            config_entry_only_config_schema=lambda _domain: None,
         ),
     }
     modules_platform: list[FakePlatform] = [FakePlatform()]
@@ -434,6 +447,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     components.media_source = modules["homeassistant.components.media_source"]  # type: ignore[attr-defined]
     helpers.device_registry = modules["homeassistant.helpers.device_registry"]  # type: ignore[attr-defined]
     helpers.entity_platform = modules["homeassistant.helpers.entity_platform"]  # type: ignore[attr-defined]
+    helpers.service = modules["homeassistant.helpers.service"]  # type: ignore[attr-defined]
     helpers.config_validation = modules["homeassistant.helpers.config_validation"]  # type: ignore[attr-defined]
     helpers.selector = modules["homeassistant.helpers.selector"]  # type: ignore[attr-defined]
     for name, module in modules.items():

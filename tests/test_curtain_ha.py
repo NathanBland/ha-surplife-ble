@@ -213,6 +213,8 @@ async def test_light_setup_registers_the_services(ha: SimpleNamespace) -> None:
     added: list[Any] = []
     await ha.light.async_setup_entry(FakeHass(), entry, added.extend)
     assert len(added) == 1
+    assert ha.platform.services == {}
+    ha.light.async_setup_services(FakeHass())
     services = ha.platform.services
     assert services["upload_animation"] == (
         ha.light.UPLOAD_ANIMATION_SCHEMA,

@@ -306,5 +306,10 @@
         "accumulate": "Accumulate"
       }
     }
+  },
+  "exceptions": {
+    "not_reachable": {
+      "message": "No connectable Bluetooth adapter or proxy can reach the light at {address} yet."
+    }
   }
 }

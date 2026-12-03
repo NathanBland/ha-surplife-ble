@@ -2,12 +2,41 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from .const import DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.typing import ConfigType
 
     from .coordinator import SurplifeConfigEntry
+
+
+
+
+def _config_schema() -> Any:
+    """Lights are set up from the UI only.
+
+    Home Assistant is imported lazily throughout this module, because the bundled
+    library in core/ (and its CLI) imports this package without Home Assistant.
+    """
+    try:
+        from homeassistant.helpers import config_validation as cv
+    except ImportError:
+        return None
+    return cv.config_entry_only_config_schema(DOMAIN)
+
+
+CONFIG_SCHEMA = _config_schema()
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's actions."""
+    from .light import async_setup_services
+
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> bool:
@@ -15,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> 
     from homeassistant.components import bluetooth
     from homeassistant.const import CONF_ADDRESS
     from homeassistant.core import callback
+    from homeassistant.exceptions import ConfigEntryNotReady
 
     from .const import (
         CONF_DISCONNECT_DELAY,
@@ -27,6 +57,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> 
     from .library import EffectLibrary
 
     address = entry.data[CONF_ADDRESS]
+    if bluetooth.async_ble_device_from_address(hass, address.upper(), True) is None:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="not_reachable",
+            translation_placeholders={"address": address},
+        )
     coordinator = SurplifeCoordinator(hass, entry)
     coordinator.library = EffectLibrary(hass, entry.entry_id)
     await coordinator.library.async_load()

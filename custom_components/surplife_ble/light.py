@@ -16,11 +16,14 @@ from homeassistant.components.light import (
     LightEntity,
     LightEntityFeature,
 )
+from homeassistant.components.light import (
+    DOMAIN as LIGHT_DOMAIN,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_platform
+from homeassistant.helpers import service
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -187,6 +190,28 @@ PLAY_EFFECT_SCHEMA = {
     vol.Optional(ATTR_FORCE_UPLOAD, default=False): cv.boolean,
 }
 
+_SERVICES = (
+    (SERVICE_SET_SEGMENTS, SET_SEGMENTS_SCHEMA, "async_set_segments"),
+    (SERVICE_SET_ANIMATION, SET_ANIMATION_SCHEMA, "async_set_animation"),
+    (SERVICE_UPLOAD_ANIMATION, UPLOAD_ANIMATION_SCHEMA, "async_upload_animation"),
+    (SERVICE_PLAY_ANIMATION, PLAY_ANIMATION_SCHEMA, "async_play_animation"),
+    (SERVICE_SAVE_EFFECT, SAVE_EFFECT_SCHEMA, "async_save_effect"),
+    (SERVICE_DELETE_EFFECT, DELETE_EFFECT_SCHEMA, "async_delete_effect"),
+    (SERVICE_SET_PIXELS, SET_PIXELS_SCHEMA, "async_set_pixels"),
+    (SERVICE_PLAY_PLAYLIST, PLAY_PLAYLIST_SCHEMA, "async_play_playlist"),
+    (SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, "async_play_effect"),
+)
+
+
+@callback
+def async_setup_services(hass: HomeAssistant) -> None:
+    """Register the light actions once, when the integration loads."""
+    for name, schema, method in _SERVICES:
+        service.async_register_platform_entity_service(
+            hass, DOMAIN, name, entity_domain=LIGHT_DOMAIN, schema=schema, func=method
+        )
+
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -212,34 +237,7 @@ async def async_setup_entry(
     # Segment support is only known after the first poll identifies the lamp.
     entry.async_on_unload(coordinator.async_add_listener(_async_add_segments))
     _async_add_segments()
-    platform = entity_platform.async_get_current_platform()
-    platform.async_register_entity_service(
-        SERVICE_SET_SEGMENTS, SET_SEGMENTS_SCHEMA, "async_set_segments"
-    )
-    platform.async_register_entity_service(
-        SERVICE_SET_ANIMATION, SET_ANIMATION_SCHEMA, "async_set_animation"
-    )
-    platform.async_register_entity_service(
-        SERVICE_UPLOAD_ANIMATION, UPLOAD_ANIMATION_SCHEMA, "async_upload_animation"
-    )
-    platform.async_register_entity_service(
-        SERVICE_PLAY_ANIMATION, PLAY_ANIMATION_SCHEMA, "async_play_animation"
-    )
-    platform.async_register_entity_service(
-        SERVICE_SAVE_EFFECT, SAVE_EFFECT_SCHEMA, "async_save_effect"
-    )
-    platform.async_register_entity_service(
-        SERVICE_DELETE_EFFECT, DELETE_EFFECT_SCHEMA, "async_delete_effect"
-    )
-    platform.async_register_entity_service(
-        SERVICE_SET_PIXELS, SET_PIXELS_SCHEMA, "async_set_pixels"
-    )
-    platform.async_register_entity_service(
-        SERVICE_PLAY_PLAYLIST, PLAY_PLAYLIST_SCHEMA, "async_play_playlist"
-    )
-    platform.async_register_entity_service(
-        SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, "async_play_effect"
-    )
+
 
 
 def _supports_segments(coordinator: SurplifeCoordinator) -> bool:
