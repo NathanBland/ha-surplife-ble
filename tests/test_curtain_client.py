@@ -313,7 +313,7 @@ async def test_send_inner_segments_oversized_magichome2_when_mtu_unknown() -> No
     fake = FakeCurtain()
     client = LightClient(_Device(), client_factory=lambda _d: fake)  # type: ignore[arg-type]
     await client.connect()
-    fake.mtu_size = None  # type: ignore[assignment]
+    fake.mtu_size = 23
     payload = bytes(range(256)) + bytes(100)
     assert client._max_frame_length() is None
     await client._send_inner(payload, "magichome2", note="oversized", command_family=0x0B)

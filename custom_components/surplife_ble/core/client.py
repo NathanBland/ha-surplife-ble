@@ -30,6 +30,7 @@ from .models import (
     rgb_state_matches,
 )
 from .pixels import PixelCommand, stretch
+from .products import curtain_grid_size as product_curtain_grid_size
 from .protocol import (
     CURTAIN_C2_CODEC,
     IOTBT_COMMAND_FAMILY,
@@ -681,7 +682,9 @@ class LightClient:
         """Keep the remembered animation in step with what the lamp reports."""
         if state is None or state.raw_hex == "":
             return
-        if self._pixels is not None and (state.animation_model is not None or state.white > 0):
+        if self._pixels is not None and (
+            state.animation_model is not None or bool(state.white)
+        ):
             self._pixels = None
         if self._animation is None:
             return
@@ -1366,7 +1369,7 @@ class LightClient:
 
     async def upload_steps(
         self,
-        steps: list[curtain_c2.UploadStep],
+        steps: Sequence[curtain_c2.UploadStep],
         *,
         ack_timeout: float = 4.0,
         progress: Callable[[str], None] | None = None,
@@ -1396,6 +1399,12 @@ class LightClient:
             else:
                 await self._drain_upload_replies(0.05, report)
 
+    @property
+    def curtain_grid_size(self) -> tuple[int, int]:
+        """Pixel matrix dimensions for this curtain (width, height)."""
+        product_id = self.resolution.product_id if self.resolution is not None else None
+        return product_curtain_grid_size(product_id)
+
     async def upload_frames(
         self,
         frames: list[list[tuple[int, int, int]]],
@@ -1404,12 +1413,15 @@ class LightClient:
         progress: Callable[[str], None] | None = None,
         steps: Sequence[curtain_c2.UploadStep] | None = None,
     ) -> None:
-        """Upload buffer-order 20 x 20 frames (at most 128) to the device flash.
+        """Upload buffer-order frames to the device flash.
 
         The color calibration of this client is applied to every pixel.
         """
         if steps is None:
-            steps = curtain_c2.build_upload(frames, self.curtain_calibration)
+            width, height = self.curtain_grid_size
+            steps = curtain_c2.build_upload(
+                frames, self.curtain_calibration, width=width, height=height
+            )
         await self.upload_steps(steps, ack_timeout=ack_timeout, progress=progress)
 
     async def upload_curtain_animation(

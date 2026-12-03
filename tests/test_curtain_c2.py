@@ -673,3 +673,79 @@ def test_load_image_frames_keeps_no_full_size_copies() -> None:
     tracemalloc.stop()
     assert len(frames.frames) >= 1
     assert peak < 20_000_000
+
+
+def test_non_20x20_grid_mapping_and_upload_header() -> None:
+    width, height = 20, 13
+    assert curtain_c2.pixel_index(0, 12, width=width, height=height) == 12
+    assert curtain_c2.pixel_index(1, 0, width=width, height=height) == 13
+    assert curtain_c2.pixel_index(19, 12, width=width, height=height) == width * height - 1
+    assert (
+        curtain_c2.pixel_index(
+            0, 0, controller_side="right", flip=True, width=width, height=height
+        )
+        == 19 * 13 + 12
+    )
+    image_pixels = [(i % 256, (i * 3) % 256, 40) for i in range(width * height)]
+    frame = curtain_c2.image_to_frame(image_pixels, width=width, height=height)
+    assert curtain_c2.frame_to_image(frame, width=width, height=height) == image_pixels
+    steps = curtain_c2.build_upload([frame, frame], width=width, height=height)
+    expected_total = width * height * 2 * 2
+    assert int.from_bytes(steps[0].payload[3:7], "big") == expected_total
+    loaded = curtain_c2.load_image_frames(_gif_bytes((40, 26), 1), width=width, height=height)
+    assert len(loaded.frames[0]) == width * height
+
+
+def test_e2_size_ram_upload_and_extra_commands() -> None:
+    assert curtain_c2.size_inquiry().payload == bytes.fromhex("e231")
+    assert curtain_c2.size_set(20, 13).payload == bytes.fromhex("e2320014000d00000104")
+    assert curtain_c2.reversal(False).payload == bytes.fromhex("e2030001")
+    assert curtain_c2.reversal(True).payload == bytes.fromhex("e2030000")
+    assert curtain_c2.photo_gallery(7, mode=1, speed=50, brightness=80).payload == bytes.fromhex(
+        "e201000107013250"
+    )
+    assert curtain_c2.photo_gallery_v2(
+        0x0102, mode=2, speed=40, brightness=90, extra=3
+    ).payload == bytes.fromhex("e21a00020102285a03")
+    assert curtain_c2.gallery_swiper([1, 5, 9], duration=10).payload == bytes.fromhex(
+        "e20f000a03010509"
+    )
+    assert curtain_c2.gallery_swiper_v2([1, 0x0203], duration=12).payload == bytes.fromhex(
+        "e219000c0200010203"
+    )
+    assert curtain_c2.tree_top_light_color(
+        180, 100, 80, mode=1, white_temp=20, white_brightness=30
+    ).payload == bytes.fromhex("e218015a6450141e")
+
+    frame = curtain_c2.solid_frame((255, 0, 0), width=4, height=3)
+    steps = curtain_c2.build_ram_upload([frame], width=4, height=3)
+    assert [step.acked for step in steps] == [False, False]
+    assert steps[0].payload == bytes.fromhex("e20701")
+    assert steps[1].payload[:3] == bytes.fromhex("e20801")
+    assert steps[1].payload[3:] == bytes.fromhex("01ff") * 12
+
+    with pytest.raises(ValueError):
+        curtain_c2.build_ram_upload([])
+    with pytest.raises(ValueError):
+        curtain_c2.gallery_swiper([], 10)
+    with pytest.raises(ValueError):
+        curtain_c2.gallery_swiper_v2([], 10)
+    with pytest.raises(ValueError):
+        curtain_c2.image_to_frame([(0, 0, 0)], width=2, height=2)
+    with pytest.raises(ValueError):
+        curtain_c2.frame_to_image([(0, 0, 0)], width=2, height=2)
+    with pytest.raises(ValueError):
+        curtain_c2.render_preview_png([(0, 0, 0)], width=2, height=2)
+
+
+def test_parse_state_decodes_color_mode_led_count_and_flash_version() -> None:
+    raw = bytes.fromhex("ea810100c20323740132f00000000000010190000001020300")
+    state = curtain_c2.parse_state(raw)
+    assert state is not None
+    assert state.color_mode == curtain_c2.COLOR_MODE_RGB
+    assert state.led_count == 400
+    assert state.flash_version == 2
+    d = state.to_dict()
+    assert d["color_mode"] == "0xf0"
+    assert d["led_count"] == 400
+    assert d["flash_version"] == 2

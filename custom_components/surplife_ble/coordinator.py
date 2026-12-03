@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from bleak.backends.device import BLEDevice
@@ -56,6 +57,7 @@ from .core.models import LightState, apply_assumed_rgb, rgb_state_matches
 from .core.moods import mood_named
 from .core.pixels import PixelCommand
 from .core.presets import preset_colors
+from .core.products import curtain_grid_size as product_curtain_grid_size
 from .core.products import product_for
 from .core.protocol import IOTBT_PIXEL_POINTS
 from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
@@ -483,8 +485,21 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     @property
     def is_curtain(self) -> bool:
-        """True once the connected device is resolved as an IOTBT curtain (product 0xC2)."""
-        return bool(self.client and self.client.is_curtain)
+        """True once resolved as a curtain, or remembered from storage after a restart."""
+        if self.client is not None and self.client.resolved:
+            return self.client.is_curtain
+        return bool(
+            (self.client is not None and self.client.is_curtain)
+            or (self.library is not None and self.library.is_curtain)
+        )
+
+    @property
+    def curtain_grid_size(self) -> tuple[int, int]:
+        """Pixel matrix dimensions for this curtain (from client or stored product_id)."""
+        if self.client is not None and self.client.resolved:
+            return self.client.curtain_grid_size
+        product_id = self.library.product_id if self.library is not None else None
+        return product_curtain_grid_size(product_id)
 
     def _apply_curtain_assumed(self, state: LightState) -> LightState:
         """Add the color and brightness the curtain never reports.
@@ -584,6 +599,11 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             raise UpdateFailed("device did not return a supported state frame")
         if not client.resolution or not client.resolution.repeatable:
             raise UpdateFailed("device state response could not be repeated")
+        if self.library is not None:
+            await self.library.async_set_device_info(
+                is_curtain=client.is_curtain,
+                product_id=client.resolution.product_id,
+            )
         await self._async_fetch_strip_profile(client)
         return state
 
@@ -1093,8 +1113,15 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self, frames: list[list[tuple[int, int, int]]]
     ) -> list[curtain_c2.UploadStep]:
         """Build and calibrate upload steps off the event loop."""
+        width, height = self.curtain_grid_size
         return await self.hass.async_add_executor_job(
-            curtain_c2.build_upload, frames, self.calibration
+            partial(
+                curtain_c2.build_upload,
+                frames,
+                self.calibration,
+                width=width,
+                height=height,
+            )
         )
 
     async def async_upload_animation(
@@ -1141,7 +1168,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     def upload_digest(self, frames: list[list[tuple[int, int, int]]]) -> str:
         """Fingerprint of the bytes an upload of ``frames`` would write to flash."""
-        steps = curtain_c2.build_upload(frames, self.calibration)
+        width, height = self.curtain_grid_size
+        steps = curtain_c2.build_upload(
+            frames, self.calibration, width=width, height=height
+        )
         return upload_digest(step.payload for step in steps)
 
     def set_preview(self, title: str | None, preview_png: bytes | None) -> None:

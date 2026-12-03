@@ -43,6 +43,7 @@ class SurplifeProduct:
     protocols: tuple[str, ...]
     state_protocols: tuple[str, ...]
     external_flash: bool = False
+    grid_size: tuple[int, int] | None = None
 
     @property
     def supports_segments(self) -> bool:
@@ -261,10 +262,33 @@ PRODUCTS: dict[int, SurplifeProduct] = {
     ),
     225: SurplifeProduct(225, "xdd", ("cct_xdd", "common"), ("wifibleCCTDrive",)),
     226: SurplifeProduct(226, "xdd", ("common",), ("wifibleCCTDrive",)),
+    # Fixed non-20x20 external_flash curtainLightE2 products from 60_surplife.js.
+    **{
+        pid: SurplifeProduct(
+            pid,
+            "hc3",
+            ("common", "common1_0", "common2_0", "curtainLightE2"),
+            ("wifibleSymphonyCurtainLight",),
+            external_flash=True,
+            grid_size=size,
+        )
+        for pid, size in (
+            (97, (20, 13)),
+            (111, (20, 28)),
+            (112, (30, 30)),
+            (136, (15, 17)),
+            (137, (15, 19)),
+            (138, (15, 24)),
+            (199, (24, 22)),
+            (234, (13, 10)),
+            (235, (18, 12)),
+            (236, (30, 15)),
+            (516, (24, 22)),
+            (525, (24, 22)),
+        )
+    },
     # Additional 20x20 / dynamic-size external_flash curtainLightE2 products from 60_surplife.js
     # (194 / 0x00C2 is handled via CURTAIN_C2_PRODUCT_ID above).
-    # Fixed non-20x20 curtainLightE2 IDs (97, 111, 112, 136-138, 199, 234-236, 516, 525) are
-    # left out until non-20x20 matrix dimensions are supported.
     **{
         pid: SurplifeProduct(
             pid,
@@ -338,3 +362,21 @@ def curtain_product(product_id: int | None) -> str | None:
     ):
         return CURTAIN_EXPERIMENTAL
     return None
+
+
+def curtain_grid_size(product_id: int | None) -> tuple[int, int]:
+    """Return the (width, height) pixel matrix for a curtain product, defaulting to 20x20."""
+    product = product_for(product_id)
+    if product is not None and product.grid_size is not None:
+        return product.grid_size
+    return (20, 20)
+
+
+def curtain_ram_product(product_id: int | None) -> bool:
+    """True for curtainLightE2 products without external_flash (174, 179)."""
+    product = product_for(product_id)
+    return (
+        product is not None
+        and not product.external_flash
+        and "curtainLightE2" in product.protocols
+    )

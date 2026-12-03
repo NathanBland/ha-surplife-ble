@@ -24,7 +24,9 @@ from custom_components.surplife_ble.core.products import (
     PRODUCTS,
     TIER_RECOGNIZED,
     TIER_SYMPHONY_E1,
+    curtain_grid_size,
     curtain_product,
+    curtain_ram_product,
     is_symphony_e1_product,
     product_for,
 )
@@ -405,10 +407,16 @@ def test_curtain_product_requires_external_flash() -> None:
     assert curtain_product(172) == CURTAIN_EXPERIMENTAL
     assert curtain_product(173) == CURTAIN_EXPERIMENTAL
     assert curtain_product(671) == CURTAIN_EXPERIMENTAL
+    assert curtain_product(97) == CURTAIN_EXPERIMENTAL
+    assert curtain_product(199) == CURTAIN_EXPERIMENTAL
     assert curtain_product(174) is None
     assert curtain_product(179) is None
-    assert curtain_product(97) is None
-    assert curtain_product(199) is None
+    assert curtain_grid_size(97) == (20, 13)
+    assert curtain_grid_size(199) == (24, 22)
+    assert curtain_grid_size(194) == (20, 20)
+    assert curtain_ram_product(174) is True
+    assert curtain_ram_product(179) is True
+    assert curtain_ram_product(172) is False
     assert PRODUCTS[172].external_flash is True
     assert PRODUCTS[671].external_flash is True
     assert PRODUCTS[174].external_flash is False

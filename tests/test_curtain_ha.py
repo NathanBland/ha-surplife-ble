@@ -1417,3 +1417,41 @@ async def test_async_play_saved_builds_upload_once(
     assert build_calls == 1
     assert library.flash_digest is not None
     assert library.flash_entry_id == entry.id
+
+
+@pytest.mark.asyncio
+async def test_cold_restart_registers_curtain_entities_before_ble(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    from fake_homeassistant import FakeStore
+
+    from custom_components.surplife_ble.library import EffectLibrary
+
+    FakeStore.saved = {}
+    hass = FakeHass(config_dir=str(tmp_path))
+    first = EffectLibrary(hass, "entry-cold")
+    await first.async_set_device_info(is_curtain=True, product_id=97)
+
+    reloaded = EffectLibrary(hass, "entry-cold")
+    await reloaded.async_load()
+    assert reloaded.is_curtain is True
+    assert reloaded.product_id == 97
+
+    coordinator = make_coordinator(ha, FakeCurtain(), hass)
+    coordinator.library = reloaded
+    assert not coordinator.client.resolved
+    assert coordinator.data is None
+    assert coordinator.is_curtain is True
+    assert coordinator.curtain_grid_size == (20, 13)
+
+    entry = FakeEntry()
+    entry.runtime_data = SimpleNamespace(coordinator=coordinator)
+    added: list[Any] = []
+    await ha.media_player.async_setup_entry(hass, entry, added.extend)
+    await ha.image.async_setup_entry(hass, entry, added.extend)
+    await ha.number.async_setup_entry(hass, entry, added.extend)
+    assert [type(entity).__name__ for entity in added] == [
+        "SurplifeScreen",
+        "SurplifeScreenPreview",
+        "SurplifeAnimationSpeed",
+    ]
