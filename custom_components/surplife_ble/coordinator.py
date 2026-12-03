@@ -30,6 +30,7 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .core import curtain_c2
+from .core.advert import AdvertInfo, parse_service_data
 from .core.animations import (
     DEFAULT_COLORS,
     DEFAULT_SPEED,
@@ -89,6 +90,9 @@ _TOLERATED_FAILURES = 3
 # Wait between attempts to identify an unresolved device, doubling up to the cap.
 _PROBE_BACKOFF_BASE_SECONDS = 15.0
 _PROBE_BACKOFF_MAX_SECONDS = 300.0
+# State frames that arrive this soon after a poll or command are late replies to
+# it, not something the lamp sent on its own, so they are not treated as pushes.
+_PUSH_QUIET_SECONDS = 1.0
 
 
 class ConnectionFailed(UpdateFailed):
@@ -129,6 +133,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._was_available: bool = False
         self._ble_visible: bool = False
         self._operation_lock = asyncio.Lock()
+        self._push_quiet_until = 0.0
+        # Product and firmware from the advertisement, before any connection.
+        self.advert_info: AdvertInfo | None = None
         self._assumed_rgb: tuple[int, int, int] | None = None
         self._assumed_rgb_brightness: int | None = None
         self._assumed_rgb_deadline: float | None = None
@@ -309,6 +316,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Refresh the nearest-adapter BLEDevice from Home Assistant's cache."""
         self._ble_device = device
         self._advertisement = advertisement
+        if advertisement is not None and (
+            info := parse_service_data(advertisement.service_data, self.address)
+        ):
+            self.advert_info = info
         if self.client:
             self.client.set_ble_device(device, advertisement)
         if not self._ble_visible:
@@ -396,6 +407,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             )
         else:
             self.client.set_ble_device(self._ble_device, self._advertisement)
+        self.client.packet_listener = self._async_handle_packet
         self.client.curtain_calibration = self.calibration
         return self.client
 
@@ -553,7 +565,38 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         if profile is not None:
             _LOGGER.debug("Surplife BLE device %s strip profile: %s", self.address, profile)
 
+    def _end_operation(self) -> None:
+        self._push_quiet_until = asyncio.get_running_loop().time() + _PUSH_QUIET_SECONDS
+
+    def _async_handle_packet(self, packet: bytes) -> None:
+        """Apply a state frame the lamp sent on its own (a remote, the app, a power cycle).
+
+        Frames that arrive during or just after a poll or command belong to it and
+        are left to it.
+        """
+        client = self.client
+        if (
+            client is None
+            or self._operation_lock.locked()
+            or asyncio.get_running_loop().time() < self._push_quiet_until
+        ):
+            return
+        state = client.accept_pushed_state(packet)
+        if state is None:
+            return
+        if self.data is not None and state.raw_hex == self.data.raw_hex:
+            return
+        _LOGGER.debug("Surplife BLE device %s pushed state %s", self.address, state.raw_hex)
+        self._record_success()
+        self.async_set_updated_data(self._apply_curtain_assumed(self._reconcile_assumed_rgb(state)))
+
     async def _async_update_data(self) -> LightState:
+        try:
+            return await self._async_locked_update()
+        finally:
+            self._end_operation()
+
+    async def _async_locked_update(self) -> LightState:
         async with self._operation_lock:
             self._cancel_disconnect_timer()
             client = self.client
@@ -634,6 +677,14 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """
         if _timeout is not None:
             kwargs["_timeout"] = _timeout
+        try:
+            return await self._async_locked_command(method, *args, _retry=_retry, **kwargs)
+        finally:
+            self._end_operation()
+
+    async def _async_locked_command(
+        self, method: str, *args: Any, _retry: bool, **kwargs: Any
+    ) -> LightState:
         async with self._operation_lock:
             self._cancel_disconnect_timer()
             if self._connect_cooldown_active():

@@ -331,7 +331,11 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             self._attr_supported_features = LightEntityFeature(0)
             self._attr_effect_list = None
             self._attr_effect = None
-        product = product_for(state.product_id) if state.product_id is not None else None
+        advert = self.coordinator.advert_info
+        product_id = state.product_id if state.product_id is not None else (
+            advert.product_id if advert is not None else None
+        )
+        product = product_for(product_id) if product_id is not None else None
         attributes: dict[str, Any] = {}
         if product is not None:
             attributes["product_id"] = product.product_id
@@ -351,8 +355,8 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         self._attr_extra_state_attributes = attributes
         if product is not None:
             model = product.label
-        elif self.coordinator.is_curtain and state.product_id is not None:
-            model = f"Curtain lights (IOTBT, product {state.product_id:#04x})"
+        elif self.coordinator.is_curtain and product_id is not None:
+            model = f"Curtain lights (IOTBT, product {product_id:#04x})"
         elif state.model_num is not None:
             model = f"DX23012 ({state.model_num:#04x})"
         else:
@@ -363,7 +367,13 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             manufacturer="MIHEAL / Surplife",
             model=model,
             name=self.coordinator.config_entry.title,
-            sw_version=str(state.firmware_version) if state.firmware_version is not None else None,
+            sw_version=(
+                str(state.firmware_version)
+                if state.firmware_version is not None
+                else advert.version_label
+                if advert is not None
+                else None
+            ),
         )
 
     async def async_turn_on(self, **kwargs: Any) -> None:

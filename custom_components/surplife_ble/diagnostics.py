@@ -45,6 +45,13 @@ async def async_get_config_entry_diagnostics(
             "speed": state.speed if state else None,
         },
         "curtain": coordinator.is_curtain,
+        "advertisement": {
+            "product_id": coordinator.advert_info.product_id,
+            "firmware_version": coordinator.advert_info.firmware_version,
+            "led_version": coordinator.advert_info.led_version,
+        }
+        if coordinator.advert_info
+        else None,
         "strip_profile": coordinator.client.strip_profile.to_dict()
         if coordinator.client and coordinator.client.strip_profile
         else None,

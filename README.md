@@ -99,6 +99,10 @@ built-in or USB adapter, or an
    Connect) shows it; the light advertises as `IOTBT` plus a short code, for example
    `IOTBT144`.
 
+The discovery card names the product when the light's advertisement includes it, for example
+`IOTBT144: MIHEAL DX23012 floor lamp (product 170)`. The device page then shows the firmware
+version before Home Assistant has read the light's state.
+
 The light appears as one device with a light entity. Segment lamps get one extra light per
 segment after the first connection, and curtains get a Screen, a preview image and a speed
 control.
@@ -432,7 +436,9 @@ Bluetooth proxy closer or set the delay to `0`.
   lets go 30 seconds after the last command (by default); close the Surplife app before using
   Home Assistant.
 - **Changes made in the app show up late**: on the next command or idle poll (every 5
-  minutes by default), or within 15 seconds with the disconnect delay at `0`.
+  minutes by default), or within 15 seconds with the disconnect delay at `0`. While Home
+  Assistant is connected, it also applies any state the light sends on its own (for example
+  after a remote control press), if the light sends one.
 - **"Assumed" state.** If the lamp doesn't confirm a command, the state shows as assumed
   until the next poll confirms it (at most a few seconds).
 - **Brightness in color mode resends the color**, because the lamp has no separate

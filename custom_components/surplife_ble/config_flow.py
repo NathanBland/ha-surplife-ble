@@ -46,11 +46,13 @@ from .const import (
 )
 from .core import calibration as color_calibration
 from .core import curtain_c2
+from .core.advert import SERVICE_DATA_PREFIX, parse_service_data
 from .core.calibration import CalibrationError, ColorCalibration
+from .core.products import product_for
 
 # Service data UUID prefix advertised by IOTBT/Surplife BLE lights.
 # Devices may use 00005a00, 00005a02, etc. — match by prefix.
-_SURPLIFE_SERVICE_DATA_PREFIX = "00005a"
+_SURPLIFE_SERVICE_DATA_PREFIX = SERVICE_DATA_PREFIX
 
 # Timeout for connection validation during config flow
 _VALIDATE_TIMEOUT = 10
@@ -123,9 +125,12 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         self._discovery_info = discovery_info
         self._discovered_devices[discovery_info.address] = discovery_info
-        self.context["title_placeholders"] = {
-            "name": discovery_info.name or discovery_info.address,
-        }
+        name = discovery_info.name or discovery_info.address
+        info = parse_service_data(discovery_info.service_data, discovery_info.address)
+        product = product_for(info.product_id) if info is not None else None
+        if product is not None:
+            name = f"{name}: {product.label}"
+        self.context["title_placeholders"] = {"name": name}
         return await self.async_step_user()
 
     async def async_step_user(

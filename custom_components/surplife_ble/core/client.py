@@ -138,6 +138,9 @@ class LightClient:
         self._curtain_percent: int | None = None
         # Color calibration for curtain colors and uploads (identity: no change).
         self.curtain_calibration: ColorCalibration = IDENTITY
+        # Called with every complete notification packet, so a caller can pick up
+        # state the lamp sends on its own (a remote, the app, a power cycle).
+        self.packet_listener: Callable[[bytes], None] | None = None
 
     @property
     def connected(self) -> bool:
@@ -279,6 +282,8 @@ class LightClient:
                 if complete:
                     for packet in complete:
                         self._notifications.put_nowait((sender_uuid, packet))
+                        if self.packet_listener is not None:
+                            self.packet_listener(packet)
 
             try:
                 await client.start_notify(characteristic.uuid, callback)
@@ -645,6 +650,25 @@ class LightClient:
         resolution.repeatable = bool(self.resolution and self.resolution.repeatable)
         resolution.transport = self.resolution.transport if self.resolution else None
         self.resolution = resolution
+        self._reconcile_animation(state)
+        self.state = state
+        return state
+
+    def accept_pushed_state(self, packet: bytes) -> LightState | None:
+        """Take a state frame the lamp sent without being asked.
+
+        Only frames of the codec already resolved on this connection count, so a
+        command acknowledgement or a stray frame can't change the protocol.
+        Returns the new state, or None when the packet isn't one.
+        """
+        if self.resolution is None or not self.resolution.repeatable:
+            return None
+        classified = classify_packet(packet)
+        if classified is None or classified[0].codec != self.resolution.codec:
+            return None
+        state = parse_state(packet)
+        if state is None:
+            return None
         self._reconcile_animation(state)
         self.state = state
         return state
