@@ -3,7 +3,7 @@
 Captured from app 1.6.5 on a product 170 lamp by tapping every scene and logging
 the ``E1 01`` command it wrote (``tests/fixtures/app_scenes.json`` keeps the raw
 payloads). Every scene is a built-in animation model with a fixed palette, so a
-mood replays through the same command as ``set_animation``. Colours are kept as
+mood replays through the same command as ``set_animation``. Colors are kept as
 the app's own hue/saturation/value records so the bytes match exactly (an RGB
 round trip can be one step off).
 
@@ -52,7 +52,7 @@ class Mood:
 
 
 def hsv_to_rgb(color: HSV) -> tuple[int, int, int]:
-    """An app colour record as an RGB triple (for state and display only)."""
+    """An app color record as an RGB triple (for state and display only)."""
     hue, saturation, value = color
     red, green, blue = colorsys.hsv_to_rgb(hue / 360, saturation / 100, value / 100)
     return (round(red * 255), round(green * 255), round(blue * 255))

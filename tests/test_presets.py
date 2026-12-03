@@ -31,7 +31,7 @@ def test_stripes_and_split() -> None:
 
 
 @pytest.mark.parametrize("name", PRESET_NAMES)
-def test_every_preset_fills_the_lamp_with_valid_colours(name: str) -> None:
+def test_every_preset_fills_the_lamp_with_valid_colors(name: str) -> None:
     colors = preset_colors(name, 20)
     assert len(colors) == 20
     assert all(len(c) == 3 and all(0 <= part <= 255 for part in c) for c in colors)

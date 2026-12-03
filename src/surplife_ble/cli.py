@@ -160,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     brightness.add_argument("--value", required=True, type=_percentage)
 
     segments = subparsers.add_parser(
-        "segments", help="resolve the device, then give each segment its own colour"
+        "segments", help="resolve the device, then give each segment its own color"
     )
     _add_control_options(segments)
     segments.add_argument(

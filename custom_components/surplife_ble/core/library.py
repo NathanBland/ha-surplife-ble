@@ -5,10 +5,10 @@ what Home Assistant itself sent (or a picture file for a curtain) and replays it
 
 Each entry has a kind:
 
-- ``animation``: a built-in symphony animation with its colours, speed, density,
+- ``animation``: a built-in symphony animation with its colors, speed, density,
   direction and background (the full ``E1 01`` command). Replays instantly.
-- ``segments``: one colour per segment (``E1 03``). Replays instantly.
-- ``pixels``: a drawing with one colour per LED point and its play mode
+- ``segments``: one color per segment (``E1 03``). Replays instantly.
+- ``pixels``: a drawing with one color per LED point and its play mode
   (``E1 04``, the app's Scribble). Replays instantly.
 - ``frames``: a picture or GIF for a curtain. Replaying it uploads it to the
   curtain's flash (about 30 s, and it wears the flash) unless it is already there.
@@ -63,7 +63,7 @@ def _rgb(value: Any, name: str) -> RGB:
 
 def _colors(value: Any, name: str, *, minimum: int, maximum: int) -> tuple[RGB, ...]:
     if not isinstance(value, (list, tuple)) or not minimum <= len(value) <= maximum:
-        raise LibraryError(f"{name} must hold {minimum} to {maximum} colours")
+        raise LibraryError(f"{name} must hold {minimum} to {maximum} colors")
     return tuple(_rgb(color, name) for color in value)
 
 

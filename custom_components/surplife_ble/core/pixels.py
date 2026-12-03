@@ -1,4 +1,4 @@
-"""Pixel drawings ("Scribble" in the Surplife app): one colour per LED point.
+"""Pixel drawings ("Scribble" in the Surplife app): one color per LED point.
 
 The lamp animates the drawing itself in one of the app's modes. The bytes come
 from app captures; see ``protocol.iotbt_e1_pixels``.
@@ -40,9 +40,9 @@ class PixelCommand:
 
 
 def stretch(colors: tuple[RGB, ...], count: int) -> tuple[RGB, ...]:
-    """Spread ``colors`` evenly over ``count`` points (two colours split the strip)."""
+    """Spread ``colors`` evenly over ``count`` points (two colors split the strip)."""
     if not colors:
-        raise ValueError("at least one colour is required")
+        raise ValueError("at least one color is required")
     if len(colors) > count:
-        raise ValueError(f"this lamp has {count} points; got {len(colors)} colours")
+        raise ValueError(f"this lamp has {count} points; got {len(colors)} colors")
     return tuple(colors[i * len(colors) // count] for i in range(count))

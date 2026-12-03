@@ -5,7 +5,7 @@ Every effect a symphony segment lamp (product 170 and its family) shows in Home 
 
 | Family | Count | Source |
 |---|---|---|
-| Presets | see `core/presets.py` | Segment colour patterns built by this integration |
+| Presets | see `core/presets.py` | Segment color patterns built by this integration |
 | Animations | 28 | The app's custom scene editor models (`core/animations.py`) |
 | App scenes | 101 | Captured from the Surplife app 1.6.5 (`core/moods.py`) |
 | Saved effects | yours | `surplife_ble.save_effect` |
@@ -26,9 +26,9 @@ Wreath, Fence and so on); the list is the same for all of them.
 
 | App page | In Home Assistant |
 |---|---|
-| Colorful | Colour picker (`E1 03`, all segments) and `set_segments` |
+| Colorful | Color picker (`E1 03`, all segments) and `set_segments` |
 | Scenes | The app scenes below |
-| Scenes → Add Custom Scenes | `set_animation` with your colours, then `save_effect` |
+| Scenes → Add Custom Scenes | `set_animation` with your colors, then `save_effect` |
 | White | `white` (the app sends a different white command, `E0 01 00 B1`; see below) |
 | Scribble | `set_pixels` (`E1 04`), and `save_effect` keeps the drawing |
 | Playlist | `play_playlist` (`E1 02`): the lamp cycles through the steps itself |
@@ -110,7 +110,7 @@ E0 05 <slot> <flags> <hour> <minute> 00 00 <length> <E1 01 command> <checksum>
 
 ### Festival (29)
 
-| Scene | Animation | Speed | Colours |
+| Scene | Animation | Speed | Colors |
 |---|---|---|---|
 | Christmas 1 | Streamer | 80 | 5 |
 | Christmas 2 | Static fill | 80 | 4 |
@@ -144,7 +144,7 @@ E0 05 <slot> <flags> <hour> <minute> 00 00 <length> <E1 01 command> <checksum>
 
 ### Life (31)
 
-| Scene | Animation | Speed | Colours |
+| Scene | Animation | Speed | Colors |
 |---|---|---|---|
 | Tipsy | Stars wink | 1 | 1 |
 | Secret corner | Static gradient | 80 | 1 |
@@ -180,7 +180,7 @@ E0 05 <slot> <flags> <hour> <minute> 00 00 <length> <E1 01 command> <checksum>
 
 ### Atmosphere (15)
 
-| Scene | Animation | Speed | Colours |
+| Scene | Animation | Speed | Colors |
 |---|---|---|---|
 | Coffee around | Static fill | 80 | 3 |
 | Game | Wave | 80 | 3 |
@@ -200,7 +200,7 @@ E0 05 <slot> <flags> <hour> <minute> 00 00 <length> <E1 01 command> <checksum>
 
 ### Scenery (16)
 
-| Scene | Animation | Speed | Colours |
+| Scene | Animation | Speed | Colors |
 |---|---|---|---|
 | Sunshine | Static gradient | 80 | 2 |
 | Starlit sky | Twinkling stars | 80 | 5 |
@@ -221,7 +221,7 @@ E0 05 <slot> <flags> <hour> <minute> 00 00 <length> <E1 01 command> <checksum>
 
 ### Mood (10)
 
-| Scene | Animation | Speed | Colours |
+| Scene | Animation | Speed | Colors |
 |---|---|---|---|
 | Summer Madrigal | Breathe | 80 | 3 |
 | Sea Dream | Wave | 80 | 4 |

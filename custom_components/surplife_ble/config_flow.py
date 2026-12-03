@@ -273,10 +273,10 @@ def _controller_side_selector() -> SelectSelector:
 
 
 class SurplifeBleOptionsFlow(OptionsFlow):
-    """Connection options for every light, plus orientation and colour for curtains.
+    """Connection options for every light, plus orientation and color for curtains.
 
     The curtain's controller side and upside-down flag are the defaults for every image
-    upload. Its colour calibration is a gain per channel and a gamma.
+    upload. Its color calibration is a gain per channel and a gamma.
     """
 
     def _is_curtain(self) -> bool:

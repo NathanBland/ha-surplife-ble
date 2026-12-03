@@ -1,4 +1,4 @@
-"""Segmented transport, per-segment colour, strip profile and product table."""
+"""Segmented transport, per-segment color, strip profile and product table."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from custom_components.surplife_ble.core.framing import (
 )
 from custom_components.surplife_ble.core.products import (
     PRODUCTS,
-    TIER_RECOGNISED,
+    TIER_RECOGNIZED,
     TIER_SYMPHONY_E1,
     is_symphony_e1_product,
     product_for,
@@ -75,7 +75,7 @@ def test_segmented_frames_reassemble_to_payload() -> None:
     assert payload in results
 
 
-def test_ack_frames_are_recognised_and_dropped() -> None:
+def test_ack_frames_are_recognized_and_dropped() -> None:
     ack = bytes.fromhex("0a05800000010000")
     assert is_ack_frame(ack)
     assert NotificationReassembler().feed(ack) == []
@@ -85,7 +85,7 @@ def test_ack_frames_are_recognised_and_dropped() -> None:
 # --- protocol --------------------------------------------------------------
 
 
-def test_e1_segments_encodes_each_colour() -> None:
+def test_e1_segments_encodes_each_color() -> None:
     payload = iotbt_e1_segments([(255, 0, 0), (0, 0, 255)], [100, 50])
     assert payload[:7] == bytes.fromhex("e1030002000002")
     assert payload[7:11] == bytes.fromhex("a1006464")
@@ -133,7 +133,7 @@ def test_lamp_product_is_symphony_tier() -> None:
 def test_reference_extended_product_is_not_symphony_tier() -> None:
     assert not is_symphony_e1_product(0xB6)
     assert not is_symphony_e1_product(None)  # type: ignore[arg-type]
-    assert product_for(0xB6) is None or product_for(0xB6).tier == TIER_RECOGNISED
+    assert product_for(0xB6) is None or product_for(0xB6).tier == TIER_RECOGNIZED
 
 
 def test_symphony_tier_matches_app_table() -> None:
@@ -293,7 +293,7 @@ async def test_query_strip_profile_sets_segment_count() -> None:
 
 
 @pytest.mark.asyncio
-async def test_set_segments_stretches_colours_and_remembers_them() -> None:
+async def test_set_segments_stretches_colors_and_remembers_them() -> None:
     fake = FakeLamp()
     client = _client(fake)
     async with client:
@@ -310,13 +310,13 @@ async def test_set_segments_stretches_colours_and_remembers_them() -> None:
         await client.set_brightness(30)
         resent = next(d for _u, d, _r in fake.writes[before:] if d[8:10] == b"\xe1\x03")
         assert resent[8:] == iotbt_e1_segments(client.segments, 30)
-        # A uniform colour clears the pattern.
+        # A uniform color clears the pattern.
         await client.set_rgb(0, 255, 0)
         assert client.segments is None
 
 
 @pytest.mark.asyncio
-async def test_set_segments_rejects_too_many_colours() -> None:
+async def test_set_segments_rejects_too_many_colors() -> None:
     fake = FakeLamp()
     client = _client(fake)
     async with client:
@@ -374,7 +374,7 @@ def test_white_mode_brightness_comes_from_byte_15(raw: str, brightness: int) -> 
     assert state.brightness == brightness
 
 
-def test_colour_mode_ignores_stored_white_level() -> None:
+def test_color_mode_ignores_stored_white_level() -> None:
     from custom_components.surplife_ble.core.protocol import parse_state
 
     state = parse_state(bytes.fromhex("ea810100aa0923240132f000642f004605001dffffffff01000000"))

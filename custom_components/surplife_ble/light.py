@@ -424,7 +424,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         elif ATTR_RGB_COLOR in kwargs:
             await self.coordinator.async_set_rgb(kwargs[ATTR_RGB_COLOR], brightness)
         elif ATTR_WHITE in kwargs:
-            # The curtain has no white channel: white is an RGB colour.
+            # The curtain has no white channel: white is an RGB color.
             await self.coordinator.async_set_rgb((255, 255, 255), kwargs[ATTR_WHITE] or 255)
         elif requested is not None:
             await self.coordinator.async_set_brightness(requested)
@@ -465,11 +465,11 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
     async def async_set_segments(
         self, colors: list[tuple[int, int, int]], brightness: int | None = None
     ) -> None:
-        """Give each lamp segment its own colour (entity service)."""
+        """Give each lamp segment its own color (entity service)."""
         client = self.coordinator.client
         resolution = client.resolution if client is not None else None
         if resolution is not None and "segments" not in resolution.capabilities:
-            raise HomeAssistantError("this light does not support per-segment colour")
+            raise HomeAssistantError("this light does not support per-segment color")
         try:
             await self.coordinator.async_set_segments(list(colors), brightness)
         except (RuntimeError, ValueError) as err:
@@ -507,7 +507,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         speed: int,
         brightness: int | None = None,
     ) -> None:
-        """Draw one colour per LED point and animate it (entity service)."""
+        """Draw one color per LED point and animate it (entity service)."""
         if not _supports_segments(self.coordinator):
             raise HomeAssistantError("this light does not support pixel drawings")
         command = PixelCommand(
@@ -663,7 +663,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                     kind, params = KIND_SEGMENTS, segments_params(colors)
                 else:
                     raise HomeAssistantError(
-                        "nothing to save: start an animation, preset or colours from Home "
+                        "nothing to save: start an animation, preset or colors from Home "
                         "Assistant first (the lamp cannot report effects set in the app)"
                     )
                 await library.async_add(name, kind, params, reserved=reserved)
@@ -739,7 +739,7 @@ class SurplifeSegmentLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
     """One addressable segment of a symphony lamp (segment 1 is the top).
 
     The lamp has a single brightness, so a segment's brightness is applied by
-    scaling its colour.
+    scaling its color.
     """
 
     _attr_has_entity_name = True

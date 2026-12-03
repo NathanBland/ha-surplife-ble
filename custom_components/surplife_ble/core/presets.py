@@ -1,6 +1,6 @@
-"""Named per-segment colour patterns for symphony lamps.
+"""Named per-segment color patterns for symphony lamps.
 
-Segment 0 is the top of the lamp, so gradients list their colours top first.
+Segment 0 is the top of the lamp, so gradients list their colors top first.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ RGB = tuple[int, int, int]
 
 
 def gradient(stops: Sequence[RGB], count: int) -> list[RGB]:
-    """Blend evenly between colour stops across ``count`` segments."""
+    """Blend evenly between color stops across ``count`` segments."""
     if count <= 0:
         return []
     if len(stops) == 1 or count == 1:
@@ -35,7 +35,7 @@ def stripes(colors: Sequence[RGB], count: int, width: int = 1) -> list[RGB]:
 
 
 def split(colors: Sequence[RGB], count: int) -> list[RGB]:
-    """Divide the lamp into equal solid blocks, one per colour."""
+    """Divide the lamp into equal solid blocks, one per color."""
     return [tuple(colors[index * len(colors) // count]) for index in range(count)]  # type: ignore[misc]
 
 
@@ -65,7 +65,7 @@ PRESET_NAMES: list[str] = list(PRESETS)
 
 
 def preset_colors(name: str, count: int) -> list[RGB]:
-    """Colours for preset ``name`` over ``count`` segments."""
+    """Colors for preset ``name`` over ``count`` segments."""
     try:
         return PRESETS[name](count)
     except KeyError:
@@ -73,7 +73,7 @@ def preset_colors(name: str, count: int) -> list[RGB]:
 
 
 def matching_preset(colors: Sequence[RGB] | None) -> str | None:
-    """The preset these segment colours were painted from, if any."""
+    """The preset these segment colors were painted from, if any."""
     if not colors:
         return None
     current = [tuple(c) for c in colors]

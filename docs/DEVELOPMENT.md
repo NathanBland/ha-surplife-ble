@@ -51,6 +51,6 @@ pytest
 
 `ble-rgb curtain` talks to IOTBT curtain lights (product 0xC2). Commands that write the
 curtain's flash need `--allow-flash-write` and `--allow-curtain-c2`.
-`ble-rgb curtain calibrate` helps find the colour gains and gamma for the integration's
+`ble-rgb curtain calibrate` helps find the color gains and gamma for the integration's
 options; it never writes the flash. See
 [IOTBT_CURTAIN_0xC2_FINDINGS.md](IOTBT_CURTAIN_0xC2_FINDINGS.md) for the protocol.

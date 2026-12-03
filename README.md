@@ -27,11 +27,11 @@
   ESPHome Bluetooth proxy. Nothing leaves your network.
 - 🔍 **Found automatically.** Lights that advertise as `IOTBT…` show up under
   **Discovered** in Home Assistant.
-- 🌈 **Colour and brightness**, with state read back from the lamp.
-- 🎨 **Segment lamps:** a colour per segment, eight presets (Rainbow, Sunset, Ocean…),
-  28 built-in animations with your own colours and speed, and all 101 of the app's scenes
+- 🌈 **Color and brightness**, with state read back from the lamp.
+- 🎨 **Segment lamps:** a color per segment, eight presets (Rainbow, Sunset, Ocean…),
+  28 built-in animations with your own colors and speed, and all 101 of the app's scenes
   (Christmas, Halloween, Starry Night Sky…).
-- 💾 **Saved effects:** name your favourite look and pick it from the Effect list, a scene or
+- 💾 **Saved effects:** name your favorite look and pick it from the Effect list, a scene or
   an automation.
 - 🖼️ **Curtain lights (new, pre-release):** show pictures and GIFs on the 20×20 grid and keep a
   library of animations in Home Assistant.
@@ -58,8 +58,8 @@
 
 | Light | Product ID | What works | Status |
 | --- | --- | --- | --- |
-| MIHEAL DX23012 floor lamp and other symphony segment lamps | 170 | Power, colour, brightness, segments, presets, animations, saved effects (white needs a retest) | ✅ Tested on two lamps |
-| IOTBT curtain lights (for example `IOTBT437`) | 0xC2 (194) | Power, colour, brightness, effects, pictures and GIFs, saved effects | 🧪 Tested by the curtain code's author; pre-release here |
+| MIHEAL DX23012 floor lamp and other symphony segment lamps | 170 | Power, color, brightness, segments, presets, animations, saved effects (white needs a retest) | ✅ Tested on two lamps |
+| IOTBT curtain lights (for example `IOTBT437`) | 0xC2 (194) | Power, color, brightness, effects, pictures and GIFs, saved effects | 🧪 Tested by the curtain code's author; pre-release here |
 | Curtain lights with the same app protocol | 172, 173, 174, 179 | As above | ⚠️ Experimental, untested |
 
 Other lights named `IOTBT…` may use different commands. The name alone doesn't prove a light
@@ -105,28 +105,61 @@ control.
 
 ## Using your light
 
-The light works like any other Home Assistant light: on and off, colour, white and
+The light works like any other Home Assistant light: on and off, color, white and
 brightness from the dashboard, scenes and automations. The **Effect** list holds everything
 else, and what it shows depends on the light.
 
 ### Segment lamps
 
 **Presets.** Rainbow, Sunset, Ocean, Forest, Fire, Aurora, Candy cane and Red / blue paint
-the lamp in bands of colour. Choose **off** to go back to a single colour.
+the lamp in bands of color. Choose **off** to go back to a single color.
 
 **Segment lights.** Each segment has its own light entity, from "Segment 1" (top) to
-"Segment 20" (bottom), with its own colour picker. A segment's brightness scales its colour,
+"Segment 20" (bottom), with its own color picker. A segment's brightness scales its color,
 because the lamp has one brightness. Changes made together, for example from a scene, go out
 as one write. Turning every segment off turns the lamp off.
 
-**Animations.** Breathe, Alternate breath, Async breathe, Cycle, Sync gradient, Async
-gradient, Rainbow bridge, Gradient overlay, Wave, Meteor, Gradient meteor, Comet, Streamer,
-Running water, Chase, Horse racing, Building blocks, Faster light, Volcano, Collision,
-Fireworks, Jump, Sharp flash, Twinkling stars, Stars wink, Warning, Static gradient and
-Static fill. From the Effect list
-they run in rainbow colours at speed 50; use the
-[`set_animation`](#actions-reference) action to choose colours, speed, density and direction.
-This is the same as the app's **Add Custom Scenes**; save the result with
+**Animations.** The Effect list has 28 built-in animations. They run in rainbow colors at
+speed 50. Use the [`set_animation`](#actions-reference) action to choose your own colors, speed,
+density and direction.
+
+| Animation | Preview | What it does |
+|---|---|---|
+| Breathe | <img src="docs/images/animations/breathe.gif" width="240" alt="Breathe preview"> | The whole lamp fades in and out, one color at a time. |
+| Alternate breath | <img src="docs/images/animations/alternate-breath.gif" width="240" alt="Alternate breath preview"> | Every other segment fades in while its neighbors fade out. ¹ |
+| Async breathe | <img src="docs/images/animations/async-breathe.gif" width="240" alt="Async breathe preview"> | Each segment fades in and out a little after the one before. ¹ |
+| Cycle | <img src="docs/images/animations/cycle.gif" width="240" alt="Cycle preview"> | Bands of color step along the lamp. |
+| Sync gradient | <img src="docs/images/animations/sync-gradient.gif" width="240" alt="Sync gradient preview"> | The whole lamp blends smoothly from color to color. ¹ |
+| Async gradient | <img src="docs/images/animations/async-gradient.gif" width="240" alt="Async gradient preview"> | A smooth rainbow that slides along the lamp. ¹ |
+| Rainbow bridge | <img src="docs/images/animations/rainbow-bridge.gif" width="240" alt="Rainbow bridge preview"> | A rainbow builds up segment by segment, then clears. |
+| Gradient overlay | <img src="docs/images/animations/gradient-overlay.gif" width="240" alt="Gradient overlay preview"> | Each new color sweeps over the last with a soft edge. |
+| Wave | <img src="docs/images/animations/wave.gif" width="240" alt="Wave preview"> | Bands of color roll along the lamp, brightening and dimming. |
+| Meteor | <img src="docs/images/animations/meteor.gif" width="240" alt="Meteor preview"> | A light shoots along the lamp with a fading tail. |
+| Gradient meteor | <img src="docs/images/animations/gradient-meteor.gif" width="240" alt="Gradient meteor preview"> | A meteor whose tail runs through your colors. |
+| Comet | <img src="docs/images/animations/comet.gif" width="240" alt="Comet preview"> | A bright head with a long tail. |
+| Streamer | <img src="docs/images/animations/streamer.gif" width="240" alt="Streamer preview"> | Short dashes of color run along the lamp. |
+| Running water | <img src="docs/images/animations/running-water.gif" width="240" alt="Running water preview"> | Your colors flow along the lamp like water. |
+| Chase | <img src="docs/images/animations/chase.gif" width="240" alt="Chase preview"> | Every third segment lights and the dots chase each other. |
+| Horse racing | <img src="docs/images/animations/horse-racing.gif" width="240" alt="Horse racing preview"> | Several lights race each other at different speeds. |
+| Building blocks | <img src="docs/images/animations/building-blocks.gif" width="240" alt="Building blocks preview"> | Blocks slide along and stack at the far end. |
+| Faster light | <img src="docs/images/animations/faster-light.gif" width="240" alt="Faster light preview"> | A light runs along the lamp, faster each time. |
+| Volcano | <img src="docs/images/animations/volcano.gif" width="240" alt="Volcano preview"> | Color rises up the lamp and falls back. |
+| Collision | <img src="docs/images/animations/collision.gif" width="240" alt="Collision preview"> | Two lights race in from the ends and burst where they meet. |
+| Fireworks | <img src="docs/images/animations/fireworks.gif" width="240" alt="Fireworks preview"> | A light shoots up and bursts into colors. |
+| Jump | <img src="docs/images/animations/jump.gif" width="240" alt="Jump preview"> | The whole lamp jumps from color to color. |
+| Sharp flash | <img src="docs/images/animations/sharp-flash.gif" width="240" alt="Sharp flash preview"> | The whole lamp strobes through your colors. |
+| Twinkling stars | <img src="docs/images/animations/twinkling-stars.gif" width="240" alt="Twinkling stars preview"> | Random segments twinkle softly in your colors. |
+| Stars wink | <img src="docs/images/animations/stars-wink.gif" width="240" alt="Stars wink preview"> | Random segments blink quickly, like winking stars. |
+| Warning | <img src="docs/images/animations/warning.gif" width="240" alt="Warning preview"> | The two halves of the lamp flash in turn. |
+| Static gradient | <img src="docs/images/animations/static-gradient.gif" width="240" alt="Static gradient preview"> | A still gradient through your colors. |
+| Static fill | <img src="docs/images/animations/static-fill.gif" width="240" alt="Static fill preview"> | Still blocks of each color. |
+
+The previews are illustrations of a 20-segment lamp, not recordings, so the real effect on
+your lamp may differ. ¹ These come from the app's newer effect list, and some lamps may not
+accept them.
+
+Choosing your own settings with `set_animation` is the same as the app's **Add Custom Scenes**;
+save the result with
 [`save_effect`](#saved-effects).
 
 **App scenes.** The 101 scenes from the Surplife app's Festival, Life, Atmosphere, Scenery and
@@ -136,7 +169,7 @@ suffix because a built-in effect already uses the name: *Warning (scene)* and *C
 (scene)*. The full list is in [docs/effects-catalog.md](docs/effects-catalog.md).
 
 **Pixel drawings.** [`set_pixels`](#actions-reference) works like the app's **Scribble** page.
-It gives each LED point its own colour (black points stay off), and the lamp can play the
+It gives each LED point its own color (black points stay off), and the lamp can play the
 drawing static, flowing, twinkling, winking or accumulating. Save a drawing with
 [`save_effect`](#saved-effects).
 
@@ -149,9 +182,9 @@ by itself, so Home Assistant doesn't need to stay connected.
 
 - The integration asks the lamp for its segment count once, and uses 20 if the lamp doesn't
   answer.
-- The lamp doesn't report segment colours, so after a restart each segment shows the lamp's
-  single colour until a pattern is set again.
-- Brightness changes keep the pattern or animation. A single colour or white replaces it.
+- The lamp doesn't report segment colors, so after a restart each segment shows the lamp's
+  single color until a pattern is set again.
+- Brightness changes keep the pattern or animation. A single color or white replaces it.
 - While an animation runs, the segment lights show as off.
 - Not every lamp may accept every animation. Alternate breath, Async breathe and the two
   gradient effects come from the app's newer effect list.
@@ -163,8 +196,8 @@ by itself, so Home Assistant doesn't need to stay connected.
 Found a look you like? Save it under a name and it appears in the light's **Effect** list,
 ready for the dashboard, a scene or an automation.
 
-1. Set the light up from Home Assistant: an animation with your colours, a preset, segment
-   colours, or (on a curtain) a picture.
+1. Set the light up from Home Assistant: an animation with your colors, a preset, segment
+   colors, or (on a curtain) a picture.
 2. Call **Surplife BLE: Save effect** with a name:
 
    ```yaml
@@ -192,7 +225,7 @@ data:
 
 | Light | What can be saved |
 | --- | --- |
-| Segment lamps | The running animation (colours, speed, density, direction) or the segment colours |
+| Segment lamps | The running animation (colors, speed, density, direction) or the segment colors |
 | Curtains | A picture or GIF, with its speed, brightness and orientation |
 | Other lights | Nothing yet |
 
@@ -226,7 +259,7 @@ A curtain gets four entities on one device:
 
 | Entity | What it does |
 | --- | --- |
-| Light | Power, colour, brightness and the effect list |
+| Light | Power, color, brightness and the effect list |
 | Screen (media player) | Shows pictures and GIFs on the 20×20 grid; browse your media library |
 | Screen preview (image) | What the last upload looks like |
 | Animation speed (number) | Speed of the stored animation, 1 to 100 |
@@ -239,21 +272,21 @@ The picture is scaled to 20×20, written to the curtain and played. Play loops i
 the first frame, stop turns the curtain off.
 
 **Effects.** `Animation (uploaded)` plays what is stored in the curtain. `Effect 1` to
-`Effect 100` are the curtain's built-in effects; 1 (colour cycle) and 10 (rainbow fill) are
+`Effect 100` are the curtain's built-in effects; 1 (color cycle) and 10 (rainbow fill) are
 confirmed, the rest are untested.
 
 **Set it up once.** Click **Configure** on the curtain:
 
 - **Controller side:** the side the controller box hangs on when you look at the curtain, so
   pictures come out the right way round. Turn on **Upside down** if it hangs upside down.
-- **Colour calibration:** LEDs aren't a screen; green tends to be strong and pastel colours
-  look pale. Set a gain per colour (0.0 to 2.0) and a gamma (0.2 to 4.0); 1.0 changes nothing.
-  Tip: fully saturated colours work best (a good LED orange is `#FF3C00`, not `#FF7518`).
+- **Color calibration:** LEDs aren't a screen; green tends to be strong and pastel colors
+  look pale. Set a gain per color (0.0 to 2.0) and a gamma (0.2 to 4.0); 1.0 changes nothing.
+  Tip: fully saturated colors work best (a good LED orange is `#FF3C00`, not `#FF7518`).
 
 <details>
 <summary>Curtain details: play modes, limits and flash wear</summary>
 
-- The curtain never reports its colour or brightness, so Home Assistant shows the last values
+- The curtain never reports its color or brightness, so Home Assistant shows the last values
   it sent and marks the state as assumed. Power, effect and animation state are read back.
 - The curtain is RGB only; it has no white channel.
 - Every upload writes the curtain's flash memory, so the animation survives power cuts and
@@ -266,7 +299,7 @@ confirmed, the rest are untested.
 - The `controller_side` and `flip` fields of `upload_animation` override the device option
   for one call. The preview always shows the picture as you see it.
 
-| Play mode | Behaviour |
+| Play mode | Behavior |
 | --- | --- |
 | 0 | Loop all frames |
 | 1 | Loop all frames (default, what the Surplife app sends) |
@@ -309,7 +342,7 @@ automation:
             - [255, 20, 60]
 ```
 
-**Team colours, split in half:**
+**Team colors, split in half:**
 
 ```yaml
 action: surplife_ble.set_segments
@@ -368,9 +401,9 @@ with a description.
 
 | Action | Lights | What it does |
 | --- | --- | --- |
-| `surplife_ble.set_segments` | Segment lamps | One colour per segment; a shorter list is spread evenly. Optional `brightness` (1–255). |
+| `surplife_ble.set_segments` | Segment lamps | One color per segment; a shorter list is spread evenly. Optional `brightness` (1–255). |
 | `surplife_ble.set_animation` | Segment lamps | A built-in animation with optional `speed`, `density`, `direction` (right, left, open, close), `colors`, `background_color` and `brightness`. Leaving a field out keeps the running animation's value. |
-| `surplife_ble.set_pixels` | Segment lamps | One colour per LED point (`colors`, spread evenly when shorter), played in a `mode` (static, flowing, twinkling_stars_strobe/twinkle/breathe, stars_wink_strobe/twinkle/breathe, accumulate) with `direction`, `density`, `speed` and `brightness`. |
+| `surplife_ble.set_pixels` | Segment lamps | One color per LED point (`colors`, spread evenly when shorter), played in a `mode` (static, flowing, twinkling_stars_strobe/twinkle/breathe, stars_wink_strobe/twinkle/breathe, accumulate) with `direction`, `density`, `speed` and `brightness`. |
 | `surplife_ble.play_playlist` | Segment lamps | Up to 16 `steps`, each an `effect` (an app scene, a built-in animation or a saved animation) and a `duration` (seconds or HH:MM:SS). The lamp loops through them. Optional `brightness`. |
 | `surplife_ble.save_effect` | Segment lamps, curtains | Save the current look, or a curtain picture (`source`), under `name`. |
 | `surplife_ble.play_effect` | Segment lamps, curtains | Play a saved effect; `force_upload` re-uploads a curtain picture. |
@@ -387,7 +420,7 @@ apply at once, without a reload.
 | --- | --- | --- |
 | Idle disconnect delay | 30 s | Disconnect this long after the last command, which frees the Bluetooth slot and lets the Surplife app connect. `0` stays connected and polls every 15 seconds. |
 | Idle poll interval | 5 min | While disconnected, reconnect this often to read the light's state, so changes from the app, a remote or a power cut show up. `0` turns it off. |
-| Controller side, Upside down, colour gains, gamma | — | Curtains only, see [Curtain lights](#curtain-lights). |
+| Controller side, Upside down, color gains, gamma | — | Curtains only, see [Curtain lights](#curtain-lights). |
 
 The trade-off: the first command after an idle disconnect has to reconnect first, which takes
 1–2 seconds with a good signal and up to 30 with a weak one. If that's too slow, move a
@@ -402,7 +435,7 @@ Bluetooth proxy closer or set the delay to `0`.
   minutes by default), or within 15 seconds with the disconnect delay at `0`.
 - **"Assumed" state.** If the lamp doesn't confirm a command, the state shows as assumed
   until the next poll confirms it (at most a few seconds).
-- **Brightness in colour mode resends the colour**, because the lamp has no separate
+- **Brightness in color mode resends the color**, because the lamp has no separate
   brightness command there.
 - **Saved effects can't capture what the app set.** The lamp doesn't report it.
 
@@ -430,10 +463,10 @@ Bluetooth proxy closer or set the delay to `0`.
 </details>
 
 <details>
-<summary>The colour is wrong after a restart</summary>
+<summary>The color is wrong after a restart</summary>
 
 The integration reads the light's state on start-up. If the light is out of reach, the state
-stays empty until the next successful poll or command. Set a colour from Home Assistant to
+stays empty until the next successful poll or command. Set a color from Home Assistant to
 refresh it.
 
 </details>

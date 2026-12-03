@@ -67,7 +67,7 @@ _PROBE_TIMEOUT_SECONDS = 60.0
 _UPLOAD_TIMEOUT_SECONDS = 600.0
 _DISCONNECT_TIMEOUT_SECONDS = 10.0
 # Upper bound for one connection attempt. bleak_retry_connector retries a
-# cancelled connection (ESP_GATT_CONN_CONN_CANCEL) up to nine times with a
+# canceled connection (ESP_GATT_CONN_CONN_CANCEL) up to nine times with a
 # backoff, which takes minutes for a lamp at the edge of range. A connection
 # that works, even through a proxy, completes well within this.
 _CONNECT_ATTEMPT_TIMEOUT_SECONDS = 15.0
@@ -463,7 +463,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         if self._assumed_rgb_deadline != deadline:
             return
         if self.on_demand and not (self.client is not None and self.client.connected):
-            # Don't reconnect just to confirm. Stop showing the guessed colour
+            # Don't reconnect just to confirm. Stop showing the guessed color
             # over polled state, but keep the state marked assumed until a real
             # read (the next command or idle poll) settles it.
             self._clear_assumed_rgb()
@@ -700,8 +700,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             return [tuple(rgb) for rgb in segments]  # type: ignore[misc]
         if state.rgb is None or max(state.rgb) == 0:
             return None
-        # The reported colour is already dimmed by the lamp brightness; segments
-        # carry the full colour and the lamp brightness applies on top.
+        # The reported color is already dimmed by the lamp brightness; segments
+        # carry the full color and the lamp brightness applies on top.
         peak = max(state.rgb)
         full = tuple(round(part * 255 / peak) for part in state.rgb)
         return [full] * self.segment_count  # type: ignore[list-item]
@@ -808,7 +808,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         return self.client.point_count if self.client is not None else IOTBT_PIXEL_POINTS
 
     async def async_set_pixels(self, command: PixelCommand) -> None:
-        """Draw one colour per LED point (the app's Scribble)."""
+        """Draw one color per LED point (the app's Scribble)."""
         if self.data is not None and self.data.power is False:
             await self.async_set_power(True)
         await self._async_command("set_pixels", command)

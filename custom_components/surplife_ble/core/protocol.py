@@ -31,7 +31,7 @@ IOTBT_POS_COLOR_TEMP = 8
 IOTBT_POS_HUE = 11
 IOTBT_POS_SATURATION = 12
 IOTBT_POS_BRIGHTNESS = 13
-# White level in percent. The lamp keeps it in colour mode too.
+# White level in percent. The lamp keeps it in color mode too.
 IOTBT_POS_WHITE_BRIGHTNESS = 15
 IOTBT_COLOR_MODE = 0x24
 IOTBT_WHITE_MODE = 0x25
@@ -680,7 +680,7 @@ def iotbt_e1_segments(
     colors: Sequence[Sequence[int]],
     brightness: int | Sequence[int],
 ) -> bytes:
-    """Build an E1 03 frame with one colour per segment.
+    """Build an E1 03 frame with one color per segment.
 
     ``colors`` lists an (r, g, b) tuple for each segment, in strip order.
     ``brightness`` is one 0-100 percent for every segment, or one per segment.
@@ -698,7 +698,7 @@ def iotbt_e1_segments(
             raise ValueError("brightness list must have one value per segment")
     for rgb in colors:
         if len(rgb) != 3:
-            raise ValueError("each segment colour must be an (r, g, b) triple")
+            raise ValueError("each segment color must be an (r, g, b) triple")
     header = bytes(
         (
             IOTBT_CMD_E1_PREFIX,
@@ -796,9 +796,9 @@ def frame_for_transport(
 
 
 def _e1_color_record(rgb: Sequence[int]) -> bytes:
-    """An E1 colour record whose value byte comes from the colour's peak channel."""
+    """An E1 color record whose value byte comes from the color's peak channel."""
     if len(rgb) != 3:
-        raise ValueError("each colour must be an (r, g, b) triple")
+        raise ValueError("each color must be an (r, g, b) triple")
     peak = max(clamp(part, 0, 255) for part in rgb)
     return _e1_record(rgb, round(peak * 100 / 255))
 
@@ -831,12 +831,12 @@ def iotbt_e1_animation(
         raise ValueError("model must be between 1 and 255")
     if hsv is not None:
         if not 1 <= len(hsv) <= IOTBT_ANIMATION_MAX_COLORS:
-            raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colours")
+            raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colors")
         if any(len(record) != 3 for record in hsv):
             raise ValueError("each hsv record must be (hue, saturation, value)")
         records = [_e1_hsv_record(*record) for record in hsv]
     elif not 1 <= len(colors) <= IOTBT_ANIMATION_MAX_COLORS:
-        raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colours")
+        raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colors")
     else:
         records = [_e1_color_record(rgb) for rgb in colors]
     header = bytes(
@@ -864,7 +864,7 @@ def iotbt_e1_animation(
 def _pixel_record(rgb: Sequence[int], level: int) -> bytes:
     """An E1 04 point: ``00 <hue/2> <saturation> <value> 64``; ``level`` scales the value."""
     if len(rgb) != 3:
-        raise ValueError("each point colour must be an (r, g, b) triple")
+        raise ValueError("each point color must be an (r, g, b) triple")
     red, green, blue = (clamp(part, 0, 255) for part in rgb)
     h, s, v = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)
     hue = round(h * 360) % 360
@@ -882,7 +882,7 @@ def iotbt_e1_pixels(
     brightness: int = 100,
     preview: bool = False,
 ) -> bytes:
-    """Build the app's E1 04 "Scribble" frame: one colour per LED point.
+    """Build the app's E1 04 "Scribble" frame: one color per LED point.
 
     Format (captured from the app)::
 

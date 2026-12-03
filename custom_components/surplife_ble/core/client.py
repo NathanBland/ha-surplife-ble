@@ -128,7 +128,7 @@ class LightClient:
         self.strip_profile: StripProfile | None = None
         # The IOTBT power form confirmed to work on this lamp, once known.
         self._power_form: str | None = None
-        # Per-segment colours last sent, kept across state refreshes.
+        # Per-segment colors last sent, kept across state refreshes.
         self._segments: tuple[tuple[int, int, int], ...] | None = None
         self._animation: AnimationCommand | None = None
         self._pixels: PixelCommand | None = None
@@ -658,7 +658,7 @@ class LightClient:
             self._animation = None
             self._pixels = None
             return
-        # The lamp reports the first colour's value, not the animation
+        # The lamp reports the first color's value, not the animation
         # brightness, so keep the commanded brightness.
         state.brightness = round(self._animation.brightness * 255 / 100)
 
@@ -734,7 +734,7 @@ class LightClient:
                     command_family=IOTBT_COMMAND_FAMILY,
                 )
             confirmed = None
-            # The first reply after a colour write can be stale; ask twice
+            # The first reply after a color write can be stale; ask twice
             # before treating the command as dropped.
             for delay in (0.15, 0.3):
                 await asyncio.sleep(delay)
@@ -763,7 +763,7 @@ class LightClient:
 
     @property
     def segments(self) -> tuple[tuple[int, int, int], ...] | None:
-        """Per-segment colours last sent, or None after a uniform colour."""
+        """Per-segment colors last sent, or None after a uniform color."""
         return self._segments
 
     async def query_strip_profile(self, *, response_timeout: float = 1.0) -> StripProfile | None:
@@ -805,20 +805,20 @@ class LightClient:
         *,
         brightness: int = 100,
     ) -> None:
-        """Paint each lamp segment its own colour with one E1 03 command.
+        """Paint each lamp segment its own color with one E1 03 command.
 
-        A shorter colour list is stretched evenly across the segments, so two
-        colours give a half-and-half split.
+        A shorter color list is stretched evenly across the segments, so two
+        colors give a half-and-half split.
         """
         resolution, probe = self._require_control_resolution()
         if resolution.codec != "iotbt-ea81":
-            raise RuntimeError("per-segment colour needs an IOTBT symphony lamp")
+            raise RuntimeError("per-segment color needs an IOTBT symphony lamp")
         if not colors:
-            raise ValueError("at least one colour is required")
+            raise ValueError("at least one color is required")
         brightness = max(1, min(100, brightness))
         count = self.segment_count
         if len(colors) > count:
-            raise ValueError(f"this lamp has {count} segments; got {len(colors)} colours")
+            raise ValueError(f"this lamp has {count} segments; got {len(colors)} colors")
         stretched = tuple(
             tuple(max(0, min(255, int(c))) for c in colors[i * len(colors) // count])
             for i in range(count)
@@ -846,7 +846,7 @@ class LightClient:
         )
         # The lamp needs a state round trip before it accepts the next long
         # segment write. Its first reply can still describe the previous
-        # colours, so only a reply matching the first segment replaces the
+        # colors, so only a reply matching the first segment replaces the
         # commanded state.
         await self._confirm_rgb_state(stretched[0], round(brightness * 255 / 100))  # type: ignore[arg-type]
         if self.state is not None:
@@ -854,7 +854,7 @@ class LightClient:
 
     @property
     def animation(self) -> AnimationCommand | None:
-        """The animation last sent, or None after a colour or white command."""
+        """The animation last sent, or None after a color or white command."""
         return self._animation
 
     async def set_animation(self, command: AnimationCommand) -> None:
@@ -944,7 +944,7 @@ class LightClient:
         )
 
     async def set_pixels(self, command: PixelCommand) -> None:
-        """Draw one colour per LED point with an E1 04 frame (the app's Scribble)."""
+        """Draw one color per LED point with an E1 04 frame (the app's Scribble)."""
         probe = self._require_symphony("pixel drawings")
         brightness = max(1, min(100, command.brightness))
         command = replace(command, brightness=brightness)
