@@ -17,6 +17,7 @@ import voluptuous as vol
 _INTEGRATION = "custom_components.surplife_ble"
 _MODULES = (
     "coordinator",
+    "entity",
     "light",
     "media_player",
     "image",

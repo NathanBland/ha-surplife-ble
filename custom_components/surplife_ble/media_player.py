@@ -11,27 +11,25 @@ from homeassistant.components.media_player import (
     MediaPlayerEntityFeature,
     MediaPlayerState,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import animation
-from .coordinator import SurplifeCoordinator
+from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .core import curtain_c2
-from .light import curtain_device_info
+from .entity import SurplifeEntity
 
 PLAY_MODE_HOLD = 2  # E2 09 mode 2 and up hold frame 1
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SurplifeConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the Screen entity once the device is resolved as an IOTBT curtain."""
-    coordinator: SurplifeCoordinator = entry.runtime_data.coordinator
+    coordinator = entry.runtime_data.coordinator
     added = False
 
     @callback
@@ -45,10 +43,9 @@ async def async_setup_entry(
     _async_add_if_curtain()
 
 
-class SurplifeScreen(CoordinatorEntity[SurplifeCoordinator], MediaPlayerEntity):
+class SurplifeScreen(SurplifeEntity, MediaPlayerEntity):
     """The curtain as a screen. Images and GIFs are uploaded to its flash."""
 
-    _attr_has_entity_name = True
     _attr_name = "Screen"
     _attr_supported_features = (
         MediaPlayerEntityFeature.PLAY_MEDIA
@@ -61,9 +58,7 @@ class SurplifeScreen(CoordinatorEntity[SurplifeCoordinator], MediaPlayerEntity):
     )
 
     def __init__(self, coordinator: SurplifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.address}_screen"
-        self._attr_device_info = curtain_device_info(coordinator)
+        super().__init__(coordinator, "_screen")
         self._async_update_attrs()
 
     @callback

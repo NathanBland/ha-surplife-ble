@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
+    from .coordinator import SurplifeConfigEntry
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+
+async def async_setup_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> bool:
     """Set up a Surplife BLE device from a config entry."""
     from homeassistant.components import bluetooth
     from homeassistant.const import CONF_ADDRESS
@@ -56,7 +57,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     async def _async_update_options(
-        _hass: HomeAssistant, updated_entry: ConfigEntry
+        _hass: HomeAssistant, updated_entry: SurplifeConfigEntry
     ) -> None:
         options = updated_entry.options
         await updated_entry.runtime_data.coordinator.async_apply_options(
@@ -77,7 +78,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> bool:
     """Unload the entity and close any BLE connection."""
     from .const import PLATFORMS
 
@@ -86,7 +87,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> None:
     """Delete the saved effects and pictures of a removed light."""
     from .library import async_remove_library
 

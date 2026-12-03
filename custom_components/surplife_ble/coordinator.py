@@ -106,10 +106,13 @@ class SurplifeRuntimeData:
     coordinator: SurplifeCoordinator
 
 
+type SurplifeConfigEntry = ConfigEntry[SurplifeRuntimeData]
+
+
 class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     """Manage the resolved client and expose normalized state."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: SurplifeConfigEntry) -> None:
         options = entry.options
         self._disconnect_delay: int = max(
             0, int(options.get(CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY))

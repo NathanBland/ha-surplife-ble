@@ -4,18 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .coordinator import SurplifeRuntimeData
+from .coordinator import SurplifeConfigEntry
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: SurplifeConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    runtime_data: SurplifeRuntimeData = entry.runtime_data
-    coordinator = runtime_data.coordinator
+    coordinator = entry.runtime_data.coordinator
     state = coordinator.data
 
     return {

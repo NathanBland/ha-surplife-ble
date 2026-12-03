@@ -16,7 +16,6 @@ from homeassistant.components.light import (
     LightEntity,
     LightEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
@@ -24,11 +23,10 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import animation
 from .const import DOMAIN
-from .coordinator import SurplifeCoordinator
+from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .core import curtain_c2
 from .core.animations import ANIMATION_NAMES, DIRECTIONS, AnimationCommand
 from .core.library import (
@@ -51,6 +49,7 @@ from .core.pixels import DEFAULT_DENSITY, DEFAULT_SPEED, PIXEL_MODES, PixelComma
 from .core.presets import PRESET_NAMES, matching_preset
 from .core.products import product_for
 from .core.protocol import IOTBT_PLAYLIST_MAX_STEPS
+from .entity import SurplifeEntity
 
 SERVICE_SET_SEGMENTS = "set_segments"
 SERVICE_SET_ANIMATION = "set_animation"
@@ -191,11 +190,11 @@ PLAY_EFFECT_SCHEMA = {
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SurplifeConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Create the whole-lamp entity, plus segment entities once supported."""
-    coordinator: SurplifeCoordinator = entry.runtime_data.coordinator
+    coordinator = entry.runtime_data.coordinator
     async_add_entities([SurplifeLight(coordinator, entry)])
     added_segments = False
 
@@ -249,24 +248,14 @@ def _supports_segments(coordinator: SurplifeCoordinator) -> bool:
     return resolution is not None and "segments" in resolution.capabilities
 
 
-def _device_info(coordinator: SurplifeCoordinator) -> DeviceInfo:
-    return DeviceInfo(identifiers={(DOMAIN, coordinator.address)})
-
-
-# The curtain's Screen, preview and speed entities sit under the light's device.
-curtain_device_info = _device_info
-
-
-class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
+class SurplifeLight(SurplifeEntity, LightEntity):
     """Whole-lamp RGB/single-white controls only."""
 
-    _attr_has_entity_name = True
     _attr_name = None
     _attr_supported_color_modes = {ColorMode.RGB, ColorMode.WHITE}
 
-    def __init__(self, coordinator: SurplifeCoordinator, entry: ConfigEntry) -> None:
+    def __init__(self, coordinator: SurplifeCoordinator, entry: SurplifeConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = coordinator.address
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.address)},
             connections={(dr.CONNECTION_BLUETOOTH, coordinator.address)},
@@ -745,24 +734,21 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         self.async_write_ha_state()
 
 
-class SurplifeSegmentLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
+class SurplifeSegmentLight(SurplifeEntity, LightEntity):
     """One addressable segment of a symphony lamp (segment 1 is the top).
 
     The lamp has a single brightness, so a segment's brightness is applied by
     scaling its color.
     """
 
-    _attr_has_entity_name = True
     _attr_supported_color_modes = {ColorMode.RGB}
     _attr_color_mode = ColorMode.RGB
     _attr_translation_key = "segment"
 
     def __init__(self, coordinator: SurplifeCoordinator, index: int) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, f"-segment-{index + 1}")
         self._index = index
-        self._attr_unique_id = f"{coordinator.address}-segment-{index + 1}"
         self._attr_translation_placeholders = {"number": str(index + 1)}
-        self._attr_device_info = _device_info(coordinator)
         self._async_update_attrs()
 
     @property
