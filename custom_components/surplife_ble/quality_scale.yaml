@@ -1,0 +1,172 @@
+# Self-assessment against the Home Assistant Integration Quality Scale.
+# https://www.home-assistant.io/docs/quality_scale/
+# This is a custom integration, so Home Assistant doesn't grade it and manifest.json has no
+# quality_scale key. Current tier: none (Bronze is blocked by the todo items below).
+rules:
+  # Bronze
+  action-setup:
+    status: todo
+    comment: >-
+      The entity actions are registered per entry in light.async_setup_entry. Move them to
+      async_setup with service.async_register_platform_entity_service.
+  appropriate-polling:
+    status: done
+    comment: >-
+      Polls every 15 s only while a persistent link is kept (disconnect delay 0). Otherwise a
+      configurable idle poll (default 5 min, 0 turns it off). The light also pushes state
+      changes while connected.
+  brands: done
+  common-modules:
+    status: todo
+    comment: >-
+      The coordinator is in coordinator.py, but there is no entity.py. Each platform builds
+      its own DeviceInfo and coordinator wiring.
+  config-flow: done
+  config-flow-test-coverage:
+    status: todo
+    comment: >-
+      Only the options flow is tested. The user, manual and bluetooth steps, the
+      already-configured abort and the error paths have no tests.
+  dependency-transparency: done
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no conditions.
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no triggers.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions:
+    status: todo
+    comment: The README doesn't say how to remove the integration.
+  entity-event-setup:
+    status: done
+    comment: >-
+      Entities subscribe through CoordinatorEntity. Platform listeners use
+      entry.async_on_unload.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure:
+    status: todo
+    comment: >-
+      Manual entry connects and reads the light before creating the entry. A discovered
+      light is only checked for a connectable Bluetooth route.
+  test-before-setup:
+    status: todo
+    comment: >-
+      async_setup_entry never raises ConfigEntryNotReady; the first refresh runs as a
+      background task. It should raise when no connectable route to the light exists.
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions:
+    status: todo
+    comment: >-
+      Actions raise HomeAssistantError, including for invalid input such as an unsupported
+      light, an unknown effect or a missing saved effect. Those should be
+      ServiceValidationError.
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters:
+    status: todo
+    comment: >-
+      The README's Setup section explains where to find the address but not the optional
+      Name field.
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates:
+    status: todo
+    comment: No platform sets PARALLEL_UPDATES.
+  reauthentication-flow:
+    status: exempt
+    comment: >-
+      The lights have no credentials. They are local Bluetooth devices with no account,
+      password or token.
+  test-coverage:
+    status: todo
+    comment: >-
+      88% overall. Below 95%: __init__ 13%, diagnostics 0%, config_flow 50%, core/scanner 42%,
+      light 79%, and client, protocol, framing, capture, animation, advert, coordinator, hci,
+      moods and statediff between 84% and 94%.
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery: done
+  discovery-update-info:
+    status: exempt
+    comment: >-
+      The light is identified by its Bluetooth address, which is also the config entry's
+      unique ID, so there is no host or IP to update. The coordinator already follows the
+      newest BLEDevice and connection route from every advertisement.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: >-
+      Each config entry is one Bluetooth light, so no devices appear after setup. Segment
+      entities are already added at runtime once the light reports segment support.
+  entity-category:
+    status: todo
+    comment: >-
+      No entity sets a category. The curtain's Screen preview image and Animation speed
+      number are candidates for diagnostic and config.
+  entity-device-class:
+    status: done
+    comment: >-
+      No device class fits: lights have none, and the curtain screen isn't a TV, speaker or
+      receiver.
+  entity-disabled-by-default:
+    status: todo
+    comment: >-
+      A segment lamp adds 20 or more per-segment light entities, all enabled. Consider
+      disabling them by default.
+  entity-translations:
+    status: todo
+    comment: >-
+      The segment lights use translation_key. The curtain's Screen, Screen preview and
+      Animation speed entities use hard-coded _attr_name.
+  exception-translations:
+    status: todo
+    comment: About 30 HomeAssistantError raises use untranslated f-strings.
+  icon-translations:
+    status: todo
+    comment: There is no icons.json for the entities or actions.
+  reconfiguration-flow:
+    status: exempt
+    comment: >-
+      The only setup setting is the Bluetooth address, which is the device's identity and
+      unique ID. Everything else is changed in the options flow.
+  repair-issues:
+    status: exempt
+    comment: >-
+      There is no problem the user needs to fix in Home Assistant. Connection problems show
+      as unavailable entities and log entries.
+  stale-devices:
+    status: exempt
+    comment: >-
+      Each config entry has exactly one device. Removing the entry removes the device, so
+      there are no stale devices to clean up.
+
+  # Platinum
+  async-dependency:
+    status: done
+    comment: >-
+      The protocol library (core/, bundled) is asyncio-based on bleak and
+      bleak-retry-connector.
+  inject-websession:
+    status: done
+    comment: >-
+      The library makes no HTTP calls. The one HTTP fetch (an animation from a URL) uses
+      Home Assistant's shared session from async_get_clientsession.
+  strict-typing:
+    status: todo
+    comment: mypy --strict reports 52 errors in 11 files. There is no py.typed and no mypy job in CI.
