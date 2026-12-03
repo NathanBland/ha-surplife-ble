@@ -4,7 +4,7 @@ from datetime import timedelta
 
 DOMAIN = "surplife_ble"
 # The media_player, image and number platforms add entities only for curtains.
-PLATFORMS = ["light", "media_player", "image", "number"]
+PLATFORMS = ["image", "light", "media_player", "number"]
 UPDATE_INTERVAL = timedelta(seconds=15)
 
 CONF_DISCONNECT_DELAY = "disconnect_delay"
