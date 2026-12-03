@@ -2,7 +2,9 @@
 
 Model numbers come from ``getSymphonyCustomModeList`` in app 1.6.5. Models
 1-22 appear in every product's list. 69 and 75-77 come from a newer list, and
-it is not yet confirmed that every lamp accepts them.
+it is not yet confirmed that every lamp accepts them. 101 (Static Gradient) and
+102 (Static Fill) were captured from the app's custom scene editor on a product
+170 lamp.
 """
 
 from __future__ import annotations
@@ -68,6 +70,8 @@ ANIMATIONS: tuple[Animation, ...] = (
     Animation("Twinkling stars", 12, model_expand=1),
     Animation("Stars wink", 13, model_expand=1),
     Animation("Warning", 14),
+    Animation("Static gradient", 101, density=100),
+    Animation("Static fill", 102, density=100),
 )
 
 
@@ -84,6 +88,9 @@ class AnimationCommand:
     direction: int = 1
     model_expand: int = 0
     name: str | None = None
+    # The app's exact (hue, saturation, value) records; when set they are sent
+    # instead of ``colors`` (app scenes use them).
+    hsv: tuple[tuple[int, int, int], ...] | None = None
 
 
 ANIMATIONS_BY_NAME: dict[str, Animation] = {animation.name: animation for animation in ANIMATIONS}

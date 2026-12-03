@@ -6,9 +6,10 @@ import colorsys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from . import curtain_c2
 from .framing import candidate_payloads, checksum_valid, with_checksum, wrap_magichome
 from .models import LightState, ProtocolResolution, StripProfile
-from .products import is_symphony_e1_product
+from .products import CURTAIN_EXPERIMENTAL, curtain_product, is_symphony_e1_product
 
 QUERY_LED_BLE = bytes.fromhex("ef0177")
 QUERY_CLASSIC = bytes.fromhex("818a8b96")
@@ -19,6 +20,8 @@ POWER_ON = 0x23
 POWER_OFF = 0x24
 MODEL_FLOOR_LAMP_RGBCW = 0x0E
 KNOWN_EXTENDED_MODELS = {0x77, 0x82, 0xB6}
+# EA 81 bytes 3-4 (big-endian) are the device product ID.
+CURTAIN_C2_CODEC = "iotbt-ea81-curtain-c2"
 
 # IOTBT DX23012 state field positions, confirmed by state-diff captures
 # on 2026-08-26/27. See docs/CAPTURE_WORKFLOW.md and statediff.py.
@@ -28,7 +31,7 @@ IOTBT_POS_COLOR_TEMP = 8
 IOTBT_POS_HUE = 11
 IOTBT_POS_SATURATION = 12
 IOTBT_POS_BRIGHTNESS = 13
-# White level in percent. The lamp keeps it in colour mode too.
+# White level in percent. The lamp keeps it in color mode too.
 IOTBT_POS_WHITE_BRIGHTNESS = 15
 IOTBT_COLOR_MODE = 0x24
 IOTBT_WHITE_MODE = 0x25
@@ -59,6 +62,12 @@ IOTBT_SEGMENT_COUNT = 20
 # buildSymphonyCustomHEXCommand. See docs/protocol-apk-1.6.5.md section 10.
 IOTBT_CMD_E1_ANIMATION_OP = 0x01
 IOTBT_ANIMATION_MAX_COLORS = 16
+# E1 02 playlist and E1 04 pixel frame ("Scribble"), from app logcat captures
+# (2026-12-02). See docs/effects-catalog.md.
+IOTBT_CMD_E1_PLAYLIST_OP = 0x02
+IOTBT_PLAYLIST_MAX_STEPS = 16
+IOTBT_CMD_E1_PIXELS_OP = 0x04
+IOTBT_PIXEL_POINTS = 29  # what the app's Scribble page shows for DX23012 lamps
 
 # BLE command ID (the wrapper's "family" byte) for the unified 3B/E0/E1 light
 # commands. The Surplife app's ble_dp_cmd.json gives bright_value_v2 opcode 11,
@@ -137,7 +146,23 @@ def classify_packet(packet: bytes) -> tuple[ProtocolResolution, bytes, str] | No
             layout_byte = candidate[4]
             capabilities = {"power", "extended-state"}
             notes = ["Extended frame shape selected independently of model registration."]
-            if layout_byte in KNOWN_EXTENDED_MODELS:
+            curtain = curtain_product(candidate[3] << 8 | layout_byte)
+            if curtain is not None:
+                # See docs/IOTBT_CURTAIN_0xC2_FINDINGS.md.
+                model_num = None
+                firmware = None
+                codec = CURTAIN_C2_CODEC
+                confidence = 0.90
+                capabilities.update({"rgb", "brightness", "curtain"})
+                if curtain == CURTAIN_EXPERIMENTAL:
+                    capabilities.add("experimental")
+                    notes.append(
+                        "Surplife curtain light; the 0xC2 curtain protocol is assumed and "
+                        "not yet verified on this product."
+                    )
+                else:
+                    notes.append("IOTBT symphony curtain (product 0xC2).")
+            elif layout_byte in KNOWN_EXTENDED_MODELS:
                 model_num = layout_byte
                 firmware = candidate[5]
                 codec = "extended-custom"
@@ -245,6 +270,19 @@ def parse_state(packet: bytes) -> LightState | None:
             raw_hex=state.hex(),
         )
     if resolution.frame_family == "extended-ea81":
+        if resolution.codec == CURTAIN_C2_CODEC:
+            curtain = curtain_c2.parse_state(state)
+            if curtain is None:
+                return None
+            return LightState(
+                power=curtain.power,
+                raw_hex=state.hex(),
+                product_id=curtain.product_id,
+                mode=curtain.mode,
+                effect=curtain.effect,
+                play_mode=curtain.byte8 if curtain.mode == curtain_c2.MODE_DIY else None,
+                speed=curtain.speed,
+            )
         if resolution.codec == "unresolved-ea81":
             return LightState(
                 power=state[IOTBT_POS_POWER] == POWER_ON,
@@ -622,15 +660,18 @@ def _e1_record(rgb: Sequence[int], brightness: int) -> bytes:
         clamp(green, 0, 255) / 255,
         clamp(blue, 0, 255) / 255,
     )
-    hue = round(h * 360) % 360
-    saturation = clamp(round(s * 100), 0, 100)
-    packed_hs = hue << 7 | saturation
+    return _e1_hsv_record(round(h * 360) % 360, round(s * 100), brightness)
+
+
+def _e1_hsv_record(hue: int, saturation: int, value: int) -> bytes:
+    """An E1 ``A1 <hs hi> <hs lo> <value>`` record (hue 0-359, the rest 0-100)."""
+    packed_hs = clamp(hue, 0, 359) << 7 | clamp(saturation, 0, 100)
     return bytes(
         (
             IOTBT_CMD_E1_SEGMENT_RECORD,
             (packed_hs >> 8) & 0xFF,
             packed_hs & 0xFF,
-            clamp(brightness, 0, 100),
+            clamp(value, 0, 100),
         )
     )
 
@@ -639,7 +680,7 @@ def iotbt_e1_segments(
     colors: Sequence[Sequence[int]],
     brightness: int | Sequence[int],
 ) -> bytes:
-    """Build an E1 03 frame with one colour per segment.
+    """Build an E1 03 frame with one color per segment.
 
     ``colors`` lists an (r, g, b) tuple for each segment, in strip order.
     ``brightness`` is one 0-100 percent for every segment, or one per segment.
@@ -657,7 +698,7 @@ def iotbt_e1_segments(
             raise ValueError("brightness list must have one value per segment")
     for rgb in colors:
         if len(rgb) != 3:
-            raise ValueError("each segment colour must be an (r, g, b) triple")
+            raise ValueError("each segment color must be an (r, g, b) triple")
     header = bytes(
         (
             IOTBT_CMD_E1_PREFIX,
@@ -755,9 +796,9 @@ def frame_for_transport(
 
 
 def _e1_color_record(rgb: Sequence[int]) -> bytes:
-    """An E1 colour record whose value byte comes from the colour's peak channel."""
+    """An E1 color record whose value byte comes from the color's peak channel."""
     if len(rgb) != 3:
-        raise ValueError("each colour must be an (r, g, b) triple")
+        raise ValueError("each color must be an (r, g, b) triple")
     peak = max(clamp(part, 0, 255) for part in rgb)
     return _e1_record(rgb, round(peak * 100 / 255))
 
@@ -772,6 +813,7 @@ def iotbt_e1_animation(
     density: int = 25,
     direction: int = 1,
     model_expand: int = 0,
+    hsv: Sequence[Sequence[int]] | None = None,
 ) -> bytes:
     """Build the app's E1 01 symphony animation command.
 
@@ -782,12 +824,21 @@ def iotbt_e1_animation(
 
     Records are the E1 03 ``A1 <hs hi> <hs lo> <value>`` form. Brightness,
     speed and density are 0-100; direction 1 is right and 2 is left.
-    Decoded from the app but not yet confirmed on a lamp.
+    ``hsv`` replaces ``colors`` with the app's own (hue, saturation, value)
+    records, so app scenes replay byte for byte.
     """
     if not 1 <= model <= 255:
         raise ValueError("model must be between 1 and 255")
-    if not 1 <= len(colors) <= IOTBT_ANIMATION_MAX_COLORS:
-        raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colours")
+    if hsv is not None:
+        if not 1 <= len(hsv) <= IOTBT_ANIMATION_MAX_COLORS:
+            raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colors")
+        if any(len(record) != 3 for record in hsv):
+            raise ValueError("each hsv record must be (hue, saturation, value)")
+        records = [_e1_hsv_record(*record) for record in hsv]
+    elif not 1 <= len(colors) <= IOTBT_ANIMATION_MAX_COLORS:
+        raise ValueError(f"an animation needs 1-{IOTBT_ANIMATION_MAX_COLORS} colors")
+    else:
+        records = [_e1_color_record(rgb) for rgb in colors]
     header = bytes(
         (
             IOTBT_CMD_E1_PREFIX,
@@ -805,6 +856,81 @@ def iotbt_e1_animation(
     return (
         header
         + _e1_color_record(background)
-        + bytes((len(colors),))
-        + b"".join(_e1_color_record(rgb) for rgb in colors)
+        + bytes((len(records),))
+        + b"".join(records)
     )
+
+
+def _pixel_record(rgb: Sequence[int], level: int) -> bytes:
+    """An E1 04 point: ``00 <hue/2> <saturation> <value> 64``; ``level`` scales the value."""
+    if len(rgb) != 3:
+        raise ValueError("each point color must be an (r, g, b) triple")
+    red, green, blue = (clamp(part, 0, 255) for part in rgb)
+    h, s, v = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)
+    hue = round(h * 360) % 360
+    value = round(v * clamp(level, 0, 100))
+    return bytes((0x00, hue // 2, round(s * 100) if value else 0, value, 0x64))
+
+
+def iotbt_e1_pixels(
+    colors: Sequence[Sequence[int]],
+    *,
+    mode: int = 0,
+    direction: int = 1,
+    density: int = 80,
+    speed: int = 50,
+    brightness: int = 100,
+    preview: bool = False,
+) -> bytes:
+    """Build the app's E1 04 "Scribble" frame: one color per LED point.
+
+    Format (captured from the app)::
+
+      E1 04 <preview> <mode> <direction> <density> <speed> 00 <count>
+            <count x (00 <hue/2> <saturation> <value> 64)>
+
+    The app sends ``preview`` 01 while editing and 00 when it plays a saved
+    drawing. Modes: 0 static, 1 flowing, 2-4 twinkling stars (strobe, twinkle,
+    breathe), 5-7 stars wink (strobe, twinkle, breathe), 8 accumulate. Direction
+    1 is right, 2 is left. Black points are off.
+    """
+    count = len(colors)
+    if not 1 <= count <= 255:
+        raise ValueError("a pixel frame needs 1-255 points")
+    if not 0 <= mode <= 255:
+        raise ValueError("mode must be between 0 and 255")
+    header = bytes(
+        (
+            IOTBT_CMD_E1_PREFIX,
+            IOTBT_CMD_E1_PIXELS_OP,
+            0x01 if preview else 0x00,
+            mode,
+            clamp(direction, 1, 255),
+            clamp(density, 0, 100),
+            clamp(speed, 0, 100),
+            0x00,
+            count,
+        )
+    )
+    return header + b"".join(_pixel_record(rgb, brightness) for rgb in colors)
+
+
+def iotbt_e1_playlist(steps: Sequence[tuple[bytes, int]]) -> bytes:
+    """Build the app's E1 02 playlist: the lamp cycles through E1 01 animations itself.
+
+    Format (captured from the app)::
+
+      E1 02 00 <count> <count x (<length> <E1 01 command> <seconds, 16-bit big endian>)>
+    """
+    if not 1 <= len(steps) <= IOTBT_PLAYLIST_MAX_STEPS:
+        raise ValueError(f"a playlist needs 1-{IOTBT_PLAYLIST_MAX_STEPS} steps")
+    body = bytearray((IOTBT_CMD_E1_PREFIX, IOTBT_CMD_E1_PLAYLIST_OP, 0x00, len(steps)))
+    for command, seconds in steps:
+        if command[:2] != bytes((IOTBT_CMD_E1_PREFIX, IOTBT_CMD_E1_ANIMATION_OP)):
+            raise ValueError("playlist steps must be E1 01 animation commands")
+        if len(command) > 255:
+            raise ValueError("a playlist step is too long")
+        if not 1 <= seconds <= 0xFFFF:
+            raise ValueError("a playlist step lasts 1-65535 seconds")
+        body += bytes((len(command),)) + command + seconds.to_bytes(2, "big")
+    return bytes(body)

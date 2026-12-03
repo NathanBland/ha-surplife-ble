@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<defs>
+  <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#252C52"/><stop offset="1" stop-color="#11152C"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="128" cy="128" r="110" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#8FA2FF" stop-opacity="0.30"/>
+    <stop offset="1" stop-color="#8FA2FF" stop-opacity="0"/>
+  </radialGradient>
+  <clipPath id="bar"><rect x="101" y="34" width="54" height="170" rx="16"/></clipPath>
+</defs>
+<rect x="0" y="0" width="256" height="256" rx="58" fill="url(#tile)"/>
+<rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
+<ellipse cx="128" cy="128" rx="110" ry="110" fill="url(#glow)"/>
+<path d="M173.30 86.08 A56 56 0 0 1 173.30 151.92 M82.70 86.08 A56 56 0 0 0 82.70 151.92" fill="none" stroke="#FFFFFF" stroke-opacity="0.95" stroke-width="11" stroke-linecap="round"/><path d="M200.75 77.00 A84 84 0 0 1 200.75 161.00 M55.25 77.00 A84 84 0 0 0 55.25 161.00" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="11" stroke-linecap="round"/>
+<g clip-path="url(#bar)"><rect x="101" y="34.00" width="54" height="20.00" rx="6" fill="#FF4D6A"/><rect x="101" y="64.00" width="54" height="20.00" rx="6" fill="#FF9A3D"/><rect x="101" y="94.00" width="54" height="20.00" rx="6" fill="#FFD84A"/><rect x="101" y="124.00" width="54" height="20.00" rx="6" fill="#3DDC84"/><rect x="101" y="154.00" width="54" height="20.00" rx="6" fill="#2FA8FF"/><rect x="101" y="184.00" width="54" height="20.00" rx="6" fill="#9B5CFF"/></g>
+<rect x="90" y="213" width="76" height="11" rx="5.5" fill="#FFFFFF" fill-opacity="0.92"/>
+</svg>

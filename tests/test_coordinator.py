@@ -215,6 +215,8 @@ async def test_command_does_not_retry_programming_errors(
 class PollingFakeClient:
     """A resolved client whose state queries can be made to fail."""
 
+    is_curtain = False
+
     def __init__(self) -> None:
         self.resolved = True
         self.resolution = SimpleNamespace(repeatable=True, codec="classic-8byte")
@@ -332,6 +334,8 @@ async def test_probe_gets_a_longer_budget_than_a_resolved_query(
 
 class UnreachableFakeClient:
     """A client whose connection attempt never completes, like a lamp out of range."""
+
+    is_curtain = False
 
     def __init__(self) -> None:
         self.connected = False
@@ -490,7 +494,7 @@ def _segment_coordinator(monkeypatch: pytest.MonkeyPatch, state: LightState) -> 
 
 
 @pytest.mark.asyncio
-async def test_segment_colors_follow_solid_colour_and_white_mode(
+async def test_segment_colors_follow_solid_color_and_white_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     coordinator, _calls = _segment_coordinator(
@@ -816,7 +820,7 @@ async def test_assumed_deadline_does_not_reconnect_when_idle_disconnected(
     await coordinator._refresh_after_assumed_deadline(deadline)
     assert refreshes == 0
     assert coordinator._assumed_rgb is None
-    # Nothing confirmed the colour, so it stays marked assumed.
+    # Nothing confirmed the color, so it stays marked assumed.
     assert coordinator.data.assumed is True
 
 

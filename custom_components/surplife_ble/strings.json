@@ -31,16 +31,32 @@
     "step": {
       "init": {
         "title": "Surplife BLE options",
-        "description": "Configure how Home Assistant manages the Bluetooth connection to this light.",
+        "description": "Configure how Home Assistant manages the Bluetooth connection to this light. Curtain lights also show how the curtain is hung and how colors look: the orientation is the default for every image upload, and `ble-rgb curtain calibrate` helps find color values. A gain or gamma of 1.0 changes nothing.",
         "data": {
           "disconnect_delay": "Idle disconnect delay (seconds)",
-          "idle_poll_interval": "Idle poll interval (minutes)"
+          "idle_poll_interval": "Idle poll interval (minutes)",
+          "red_gain": "Red gain",
+          "green_gain": "Green gain",
+          "blue_gain": "Blue gain",
+          "gamma": "Gamma",
+          "controller_side": "Controller side (swap left/right)",
+          "flip": "Upside down"
         },
         "data_description": {
           "disconnect_delay": "Seconds to wait after the last command before disconnecting, which frees the Bluetooth proxy slot and lets the Surplife app connect. Set to 0 to stay connected and poll every 15 seconds.",
-          "idle_poll_interval": "While disconnected, connect this often to read the light's state, so changes made in the Surplife app or a power cut still show up. Set to 0 to turn it off. Ignored when the disconnect delay is 0."
+          "idle_poll_interval": "While disconnected, connect this often to read the light's state, so changes made in the Surplife app or a power cut still show up. Set to 0 to turn it off. Ignored when the disconnect delay is 0.",
+          "red_gain": "Multiplier for the red channel, from 0.0 to 2.0.",
+          "green_gain": "Multiplier for the green channel, from 0.0 to 2.0. LED green is strong, so values below 1.0 often look better.",
+          "blue_gain": "Multiplier for the blue channel, from 0.0 to 2.0.",
+          "gamma": "Applied to every channel before the gains, from 0.2 to 4.0. Values above 1.0 darken dark tones.",
+          "controller_side": "Which side of the picture the controller box is on when you look at the curtain. Choose right if the controller hangs on the right, so images are mirrored to appear upright.",
+          "flip": "Swap top and bottom for a curtain that hangs upside down."
         }
       }
+    },
+    "error": {
+      "invalid_calibration": "The values are outside the allowed range.",
+      "invalid_orientation": "Choose left or right for the controller side."
     }
   },
   "services": {
@@ -91,12 +107,203 @@
           "description": "Brightness from 1 to 255. Defaults to the current brightness."
         }
       }
+    },
+    "upload_animation": {
+      "name": "Upload animation",
+      "description": "Upload an image or animated GIF to the curtain and play it. The animation is stored in the curtain's flash memory (at most 128 frames of 20x20) and keeps playing without Bluetooth. Every upload writes the flash, so do not call this often.",
+      "fields": {
+        "path": {
+          "name": "File path",
+          "description": "Local image file (PNG, JPEG, GIF or WebP). The directory must be allowed in allowlist_external_dirs. Use this or URL."
+        },
+        "url": {
+          "name": "URL",
+          "description": "http(s) address of an image or GIF, at most 5 MB. Use this or File path."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "Playback speed from 1 (slow, about 5 seconds per frame) to 100 (very fast)."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Brightness from 1 to 100."
+        },
+        "mode": {
+          "name": "Play mode",
+          "description": "0 and 1 loop all frames (1 is what the Surplife app sends). 2 and up hold frame 1."
+        },
+        "controller_side": {
+          "name": "Controller side",
+          "description": "Which side of the picture the controller box hangs on. The curtain has no front or back. Leave empty to use the Controller side option of the device."
+        },
+        "flip": {
+          "name": "Flip vertically",
+          "description": "Swap top and bottom for a curtain that hangs upside down. Leave empty to use the Upside down option of the device."
+        },
+        "max_frames": {
+          "name": "Maximum frames",
+          "description": "Fail if the animation has more frames than this. The curtain holds at most 128."
+        },
+        "resample": {
+          "name": "Resize filter",
+          "description": "How the picture is scaled down to 20x20."
+        }
+      }
+    },
+    "play_animation": {
+      "name": "Play animation",
+      "description": "Play the animation stored in the curtain's flash memory.",
+      "fields": {
+        "mode": {
+          "name": "Play mode",
+          "description": "0 and 1 loop all frames. 2 and up hold frame 1."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "Playback speed from 1 (slow) to 100 (very fast)."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Brightness from 1 to 100."
+        }
+      }
+    },
+    "save_effect": {
+      "name": "Save effect",
+      "description": "Save an effect under a name so it shows up in the light's effect list. Without a source it saves what Home Assistant last set on the light (an animation, segment colors, or a curtain's last upload). On a curtain, a source picture or GIF can be saved instead; saving does not upload it.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Up to 40 characters. Must not match a built-in effect or another saved effect."
+        },
+        "source": {
+          "name": "Source",
+          "description": "Curtain only: a local path, an http(s) URL or a media-source ID of a picture or GIF."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "Curtain only: playback speed from 1 (slow) to 100 (very fast)."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Curtain only: brightness from 1 to 100."
+        },
+        "mode": {
+          "name": "Play mode",
+          "description": "Curtain only: 0 and 1 loop all frames. 2 and up hold frame 1."
+        },
+        "controller_side": {
+          "name": "Controller side",
+          "description": "Curtain only: overrides the device's option for this effect."
+        },
+        "flip": {
+          "name": "Flip",
+          "description": "Curtain only: overrides the device's option for this effect."
+        },
+        "max_frames": {
+          "name": "Max frames",
+          "description": "Curtain only: use at most this many frames of a GIF."
+        },
+        "resample": {
+          "name": "Resample",
+          "description": "Curtain only: how the picture is scaled to 20x20."
+        }
+      }
+    },
+    "delete_effect": {
+      "name": "Delete effect",
+      "description": "Delete a saved effect, and its picture on a curtain.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The saved effect to delete."
+        }
+      }
+    },
+    "play_effect": {
+      "name": "Play effect",
+      "description": "Play a saved effect. The same as turning the light on with that effect, plus the option to upload a curtain picture again.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The saved effect to play."
+        },
+        "force_upload": {
+          "name": "Force upload",
+          "description": "Curtain only: upload the picture even if Home Assistant thinks it is already in the curtain's flash, for example after the app uploaded something else. Takes about 30 seconds and writes the flash."
+        }
+      }
+    },
+    "set_pixels": {
+      "name": "Set pixels",
+      "description": "Draw one color per LED point, like the app's Scribble page, and have the lamp animate the drawing. A shorter list is stretched evenly across the points; black points stay off.",
+      "fields": {
+        "colors": {
+          "name": "Colors",
+          "description": "A list of [red, green, blue] colors, one per point in strip order."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "How the lamp plays the drawing."
+        },
+        "direction": {
+          "name": "Direction",
+          "description": "Which way flowing and accumulate move."
+        },
+        "density": {
+          "name": "Density",
+          "description": "Effect density, 0-100."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "Effect speed, 0-100."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Brightness of the drawing, 1-255. Defaults to full."
+        }
+      }
+    },
+    "play_playlist": {
+      "name": "Play playlist",
+      "description": "Send a list of scenes and animations that the lamp cycles through by itself, each for its own duration, like the app's Playlist page.",
+      "fields": {
+        "steps": {
+          "name": "Steps",
+          "description": "Up to 16 steps, each with an effect (an app scene, a built-in animation or a saved animation) and a duration in seconds or HH:MM:SS."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Brightness for every step, 1-255. Defaults to the light's brightness."
+        }
+      }
     }
   },
   "entity": {
     "light": {
       "segment": {
         "name": "Segment {number}"
+      }
+    }
+  },
+  "selector": {
+    "controller_side": {
+      "options": {
+        "left": "Left",
+        "right": "Right"
+      }
+    },
+    "pixel_mode": {
+      "options": {
+        "static": "Static",
+        "flowing": "Flowing",
+        "twinkling_stars_strobe": "Twinkling stars: strobe",
+        "twinkling_stars_twinkle": "Twinkling stars: twinkle",
+        "twinkling_stars_breathe": "Twinkling stars: breathe",
+        "stars_wink_strobe": "Stars wink: strobe",
+        "stars_wink_twinkle": "Stars wink: twinkle",
+        "stars_wink_breathe": "Stars wink: breathe",
+        "accumulate": "Accumulate"
       }
     }
   }

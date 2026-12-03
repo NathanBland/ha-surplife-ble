@@ -39,7 +39,19 @@ async def async_get_config_entry_diagnostics(
             "model_num": state.model_num if state else None,
             "firmware_version": state.firmware_version if state else None,
             "product_id": state.product_id if state else None,
+            "mode": state.mode if state else None,
+            "effect": state.effect if state else None,
+            "play_mode": state.play_mode if state else None,
+            "speed": state.speed if state else None,
         },
+        "curtain": coordinator.is_curtain,
+        "advertisement": {
+            "product_id": coordinator.advert_info.product_id,
+            "firmware_version": coordinator.advert_info.firmware_version,
+            "led_version": coordinator.advert_info.led_version,
+        }
+        if coordinator.advert_info
+        else None,
         "strip_profile": coordinator.client.strip_profile.to_dict()
         if coordinator.client and coordinator.client.strip_profile
         else None,
@@ -54,6 +66,12 @@ async def async_get_config_entry_diagnostics(
             if coordinator.client and coordinator.client.resolution
             else None,
             "repeatable": coordinator.client.resolution.repeatable
+            if coordinator.client and coordinator.client.resolution
+            else None,
+            "experimental": "experimental" in coordinator.client.resolution.capabilities
+            if coordinator.client and coordinator.client.resolution
+            else None,
+            "notes": list(coordinator.client.resolution.notes)
             if coordinator.client and coordinator.client.resolution
             else None,
         }

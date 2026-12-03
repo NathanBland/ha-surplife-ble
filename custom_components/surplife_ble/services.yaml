@@ -53,6 +53,8 @@ set_animation:
             - "Twinkling stars"
             - "Stars wink"
             - "Warning"
+            - "Static gradient"
+            - "Static fill"
     speed:
       required: false
       selector:
@@ -84,6 +86,249 @@ set_animation:
       example: "[0, 0, 0]"
       selector:
         color_rgb:
+    brightness:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 255
+
+upload_animation:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    path:
+      example: /config/www/animations/fire.gif
+      selector:
+        text:
+    url:
+      example: https://example.com/fire.gif
+      selector:
+        text:
+    speed:
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: slider
+    brightness:
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: slider
+    mode:
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+    controller_side:
+      selector:
+        select:
+          options:
+            - left
+            - right
+    flip:
+      selector:
+        boolean:
+    max_frames:
+      default: 128
+      selector:
+        number:
+          min: 1
+          max: 128
+          mode: box
+    resample:
+      default: box
+      selector:
+        select:
+          options:
+            - nearest
+            - box
+            - lanczos
+
+play_animation:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    mode:
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+    speed:
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: slider
+    brightness:
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: slider
+
+save_effect:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    name:
+      required: true
+      example: "Party"
+      selector:
+        text:
+    source:
+      required: false
+      example: "/config/www/animations/fire.gif"
+      selector:
+        text:
+    speed:
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: slider
+    brightness:
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: slider
+    mode:
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+    controller_side:
+      selector:
+        select:
+          options:
+            - left
+            - right
+    flip:
+      selector:
+        boolean:
+    max_frames:
+      selector:
+        number:
+          min: 1
+          max: 128
+          mode: box
+    resample:
+      selector:
+        select:
+          options:
+            - nearest
+            - box
+            - lanczos
+
+delete_effect:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    name:
+      required: true
+      example: "Party"
+      selector:
+        text:
+
+play_effect:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    name:
+      required: true
+      example: "Party"
+      selector:
+        text:
+    force_upload:
+      default: false
+      selector:
+        boolean:
+
+set_pixels:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    colors:
+      required: true
+      example: "[[255, 0, 0], [0, 0, 0], [0, 0, 255]]"
+      selector:
+        object:
+    mode:
+      default: "static"
+      selector:
+        select:
+          translation_key: pixel_mode
+          options:
+            - "static"
+            - "flowing"
+            - "twinkling_stars_strobe"
+            - "twinkling_stars_twinkle"
+            - "twinkling_stars_breathe"
+            - "stars_wink_strobe"
+            - "stars_wink_twinkle"
+            - "stars_wink_breathe"
+            - "accumulate"
+    direction:
+      default: "right"
+      selector:
+        select:
+          options:
+            - "right"
+            - "left"
+    density:
+      default: 80
+      selector:
+        number:
+          min: 0
+          max: 100
+    speed:
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+    brightness:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 255
+
+play_playlist:
+  target:
+    entity:
+      integration: surplife_ble
+      domain: light
+  fields:
+    steps:
+      required: true
+      example: '[{"effect": "Christmas 1", "duration": 60}, {"effect": "Wave", "duration": "00:02:00"}]'
+      selector:
+        object:
     brightness:
       required: false
       selector:

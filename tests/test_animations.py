@@ -31,7 +31,7 @@ def test_animation_header_matches_app_layout() -> None:
         model_expand=1,
     )
     assert payload[:10] == bytes((0xE1, 0x01, 0x00, 80, 9, 1, 2, 25, 50, 0x00))
-    # Black background record, then the count and one record per colour.
+    # Black background record, then the count and one record per color.
     assert payload[10:14] == bytes((0xA1, 0x00, 0x00, 0x00))
     assert payload[14] == 2
     # Red: hue 0, saturation 100, value 100.
@@ -42,7 +42,7 @@ def test_animation_header_matches_app_layout() -> None:
     assert len(payload) == 23
 
 
-def test_animation_record_value_follows_colour_peak() -> None:
+def test_animation_record_value_follows_color_peak() -> None:
     payload = iotbt_e1_animation(1, [(0, 128, 0)], background=(0, 0, 255))
     assert payload[13] == 100
     assert payload[18] == 50
@@ -83,13 +83,13 @@ async def test_client_sends_animation_and_brightness_resends_it() -> None:
         assert client.animation == command
         assert client.segments is None
         assert client.state is not None and client.state.power is True
-        # Brightness re-sends the animation rather than a solid colour.
+        # Brightness re-sends the animation rather than a solid color.
         before = len(fake.writes)
         await client.set_brightness(30)
         resent = [d for _u, d, _r in fake.writes[before:] if d[8:10] == b"\xe1\x01"]
         assert resent and resent[0][11] == 30
         assert client.animation is not None and client.animation.brightness == 30
-        # A solid colour stops it.
+        # A solid color stops it.
         await client.set_rgb(0, 255, 0)
         assert client.animation is None
 
@@ -193,7 +193,7 @@ def test_service_effect_options_match_animation_table() -> None:
 
 WHITE_STATE = "ea810100aa0923256f32f0006464006405001dffffffff01000000"
 ANIMATING_STATE = "ea810100aa0923250914f0aae464006405001dffffffff01000000"
-COLOUR_STATE = "ea810100aa0923240150f0786464006405001dffffffff01000000"
+COLOR_STATE = "ea810100aa0923240150f0786464006405001dffffffff01000000"
 
 
 def test_state_reports_running_animation_not_white() -> None:
@@ -204,8 +204,8 @@ def test_state_reports_running_animation_not_white() -> None:
     assert animating.rgb == (255, 0, 81)
     white = parse_state(bytes.fromhex(WHITE_STATE))
     assert white is not None and white.animation_model is None and white.white == 255
-    colour = parse_state(bytes.fromhex(COLOUR_STATE))
-    assert colour is not None and colour.animation_model is None and colour.white == 0
+    color = parse_state(bytes.fromhex(COLOR_STATE))
+    assert color is not None and color.animation_model is None and color.white == 0
     assert animation_for_model(9) is not None and animation_for_model(111) is None
 
 
@@ -243,7 +243,7 @@ async def test_animation_is_forgotten_when_lamp_leaves_it() -> None:
     async with client:
         await client.probe(allow_writes=True, response_timeout=0.5)
         await client.set_animation(AnimationCommand(model=9, colors=((255, 0, 0),)))
-        fake.state = bytes.fromhex(COLOUR_STATE)
+        fake.state = bytes.fromhex(COLOR_STATE)
         await client.query_state(response_timeout=0.5)
         assert client.animation is None
 

@@ -129,11 +129,17 @@ class LightState:
     assumed: bool = False
     raw_hex: str = ""
     product_id: int | None = None
-    # Per-segment colours last sent by this integration. The lamp reports only
-    # one colour, so these are remembered rather than read back.
+    # Per-segment colors last sent by this integration. The lamp reports only
+    # one color, so these are remembered rather than read back.
     segments: tuple[tuple[int, int, int], ...] | None = None
     # Built-in animation model the lamp reports running (E1 01), if any.
     animation_model: int | None = None
+    # IOTBT curtain only: EA 81 byte 7 mode, the built-in effect ID in scene mode, the
+    # DIY play mode, and the speed in scene or DIY mode.
+    mode: int | None = None
+    effect: int | None = None
+    play_mode: int | None = None
+    speed: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

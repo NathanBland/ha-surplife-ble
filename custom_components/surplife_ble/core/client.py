@@ -14,7 +14,9 @@ from bleak import BleakClient
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 
+from . import curtain_c2
 from .animations import AnimationCommand
+from .calibration import IDENTITY, ColorCalibration
 from .capture import JsonlCapture
 from .framing import NotificationReassembler, SequenceCounter, segment_magichome
 from .models import (
@@ -27,8 +29,11 @@ from .models import (
     TrafficRecord,
     rgb_state_matches,
 )
+from .pixels import PixelCommand, stretch
 from .protocol import (
+    CURTAIN_C2_CODEC,
     IOTBT_COMMAND_FAMILY,
+    IOTBT_PIXEL_POINTS,
     IOTBT_SEGMENT_COUNT,
     SYMPHONY_CONFIG_QUERY,
     ProbeFrame,
@@ -44,6 +49,8 @@ from .protocol import (
     frame_for_transport,
     iotbt_3b_white,
     iotbt_e1_animation,
+    iotbt_e1_pixels,
+    iotbt_e1_playlist,
     iotbt_e1_segment_rgb,
     iotbt_e1_segments,
     iotbt_power,
@@ -66,6 +73,8 @@ _DEFAULT_ATT_MTU = 23
 # Power command forms for IOTBT lamps, tried in order until one is confirmed.
 POWER_FORM_APP = "switch_led_v3"
 POWER_FORM_ZONE = "zone"
+# The curtain upload was verified with 182-byte frames (ATT MTU - 4, as the app does).
+CURTAIN_MAX_FRAME = 182
 
 
 class BleakClientLike(Protocol):
@@ -119,9 +128,19 @@ class LightClient:
         self.strip_profile: StripProfile | None = None
         # The IOTBT power form confirmed to work on this lamp, once known.
         self._power_form: str | None = None
-        # Per-segment colours last sent, kept across state refreshes.
+        # Per-segment colors last sent, kept across state refreshes.
         self._segments: tuple[tuple[int, int, int], ...] | None = None
         self._animation: AnimationCommand | None = None
+        self._pixels: PixelCommand | None = None
+        # IOTBT curtain only: the device never reports color or brightness, so the last
+        # color sent is remembered here as assumed state.
+        self._curtain_rgb: tuple[int, int, int] | None = None
+        self._curtain_percent: int | None = None
+        # Color calibration for curtain colors and uploads (identity: no change).
+        self.curtain_calibration: ColorCalibration = IDENTITY
+        # Called with every complete notification packet, so a caller can pick up
+        # state the lamp sends on its own (a remote, the app, a power cycle).
+        self.packet_listener: Callable[[bytes], None] | None = None
 
     @property
     def connected(self) -> bool:
@@ -231,7 +250,7 @@ class LightClient:
             writable[0] if writable else None
         )
 
-    async def _start_notifications(self) -> None:
+    async def _start_notifications(self, only: str | None = None) -> None:
         client = self._require_client()
         assert self._profile is not None
         # The lamps answer on FF02. Subscribing to every notifiable characteristic
@@ -242,6 +261,8 @@ class LightClient:
         ordered = preferred or sorted(notifiable, key=lambda item: item.uuid)
         for characteristic in ordered:
             if characteristic.uuid in self._notifying or characteristic.uuid in self._notify_failed:
+                continue
+            if only is not None and not _uuid_is(characteristic.uuid, only):
                 continue
 
             def callback(sender: Any, data: bytearray, *, uuid: str = characteristic.uuid) -> None:
@@ -261,6 +282,8 @@ class LightClient:
                 if complete:
                     for packet in complete:
                         self._notifications.put_nowait((sender_uuid, packet))
+                        if self.packet_listener is not None:
+                            self.packet_listener(packet)
 
             try:
                 await client.start_notify(characteristic.uuid, callback)
@@ -356,6 +379,79 @@ class LightClient:
                 # GATT level before sending the next one.
                 prefer_response=segmented,
             )
+
+    # ------------------------------------------------------------------
+    # Raw-frame helpers for the `ble-rgb curtain` test commands. They skip
+    # protocol resolution on purpose and only ever touch FF01 / FF02.
+    # ------------------------------------------------------------------
+
+    async def acquire_mtu(self) -> int | None:
+        """Acquire the ATT MTU on BlueZ (bleak reports 23 until this is awaited).
+
+        Returns the MTU if the backend reports one. Other backends have no
+        ``_acquire_mtu`` and are left alone.
+        """
+        client = self._require_client()
+        acquire = getattr(getattr(client, "_backend", None), "_acquire_mtu", None)
+        if acquire is not None:
+            with suppress(Exception):
+                await acquire()
+        mtu = getattr(client, "mtu_size", None)
+        return int(mtu) if isinstance(mtu, int) else None
+
+    async def subscribe_ff02(self) -> None:
+        """Subscribe to FF02 only. Call before writing so no reply is missed."""
+        if not self.connected:
+            await self.connect()
+        await self._start_notifications(only="ff02")
+        if not any(_uuid_is(uuid, "ff02") for uuid in self._notifying):
+            raise RuntimeError("device exposes no FF02 notify characteristic")
+
+    def _ff01(self) -> GattCharacteristic:
+        assert self._profile is not None
+        target = next(
+            (item for item in self._profile.writable if _uuid_is(item.uuid, "ff01")), None
+        )
+        if target is None:
+            raise RuntimeError("device exposes no writable FF01 characteristic")
+        return target
+
+    async def send_frames(
+        self,
+        frames: list[bytes],
+        *,
+        note: str,
+        gap: float = 0.02,
+    ) -> None:
+        """Write already-framed bytes to FF01 (never to the OTA FF11 channel)."""
+        if not self.connected:
+            await self.connect()
+        target = self._ff01()
+        for index, frame in enumerate(frames):
+            await self._write(
+                frame,
+                characteristic=target,
+                framing="magichome2",
+                note=f"{note} [{index + 1}/{len(frames)}]",
+            )
+            if gap and index + 1 < len(frames):
+                await asyncio.sleep(gap)
+
+    def next_sequence(self) -> int:
+        return self._sequence.next()
+
+    def flush_notifications(self) -> None:
+        self._flush_notifications()
+
+    async def wait_notification(self, wait_seconds: float) -> bytes | None:
+        """Return the next complete notification packet, or None after ``wait_seconds``."""
+        try:
+            _uuid, packet = await asyncio.wait_for(
+                self._notifications.get(), timeout=wait_seconds
+            )
+        except TimeoutError:
+            return None
+        return packet
 
     def _max_frame_length(self) -> int | None:
         """Largest single write, or None when the negotiated MTU is unknown."""
@@ -558,6 +654,25 @@ class LightClient:
         self.state = state
         return state
 
+    def accept_pushed_state(self, packet: bytes) -> LightState | None:
+        """Take a state frame the lamp sent without being asked.
+
+        Only frames of the codec already resolved on this connection count, so a
+        command acknowledgement or a stray frame can't change the protocol.
+        Returns the new state, or None when the packet isn't one.
+        """
+        if self.resolution is None or not self.resolution.repeatable:
+            return None
+        classified = classify_packet(packet)
+        if classified is None or classified[0].codec != self.resolution.codec:
+            return None
+        state = parse_state(packet)
+        if state is None:
+            return None
+        self._reconcile_animation(state)
+        self.state = state
+        return state
+
     def _reconcile_animation(self, state: LightState) -> None:
         """Keep the remembered animation in step with what the lamp reports."""
         if self._animation is None or state.raw_hex == "":
@@ -565,8 +680,9 @@ class LightClient:
         if state.animation_model != self._animation.model:
             # The lamp left the animation (another app, a remote, a power cycle).
             self._animation = None
+            self._pixels = None
             return
-        # The lamp reports the first colour's value, not the animation
+        # The lamp reports the first color's value, not the animation
         # brightness, so keep the commanded brightness.
         state.brightness = round(self._animation.brightness * 255 / 100)
 
@@ -596,6 +712,8 @@ class LightClient:
         elif resolution.codec == "iotbt-ea81":
             await self._set_iotbt_power(turn_on, probe)
             return
+        elif resolution.codec == CURTAIN_C2_CODEC:
+            await self._send_curtain(curtain_c2.power(turn_on), "curtain power")
         elif turn_on:
             brightness = (
                 byte_to_percent(self.state.brightness)
@@ -640,7 +758,7 @@ class LightClient:
                     command_family=IOTBT_COMMAND_FAMILY,
                 )
             confirmed = None
-            # The first reply after a colour write can be stale; ask twice
+            # The first reply after a color write can be stale; ask twice
             # before treating the command as dropped.
             for delay in (0.15, 0.3):
                 await asyncio.sleep(delay)
@@ -669,7 +787,7 @@ class LightClient:
 
     @property
     def segments(self) -> tuple[tuple[int, int, int], ...] | None:
-        """Per-segment colours last sent, or None after a uniform colour."""
+        """Per-segment colors last sent, or None after a uniform color."""
         return self._segments
 
     async def query_strip_profile(self, *, response_timeout: float = 1.0) -> StripProfile | None:
@@ -711,20 +829,20 @@ class LightClient:
         *,
         brightness: int = 100,
     ) -> None:
-        """Paint each lamp segment its own colour with one E1 03 command.
+        """Paint each lamp segment its own color with one E1 03 command.
 
-        A shorter colour list is stretched evenly across the segments, so two
-        colours give a half-and-half split.
+        A shorter color list is stretched evenly across the segments, so two
+        colors give a half-and-half split.
         """
         resolution, probe = self._require_control_resolution()
         if resolution.codec != "iotbt-ea81":
-            raise RuntimeError("per-segment colour needs an IOTBT symphony lamp")
+            raise RuntimeError("per-segment color needs an IOTBT symphony lamp")
         if not colors:
-            raise ValueError("at least one colour is required")
+            raise ValueError("at least one color is required")
         brightness = max(1, min(100, brightness))
         count = self.segment_count
         if len(colors) > count:
-            raise ValueError(f"this lamp has {count} segments; got {len(colors)} colours")
+            raise ValueError(f"this lamp has {count} segments; got {len(colors)} colors")
         stretched = tuple(
             tuple(max(0, min(255, int(c))) for c in colors[i * len(colors) // count])
             for i in range(count)
@@ -738,6 +856,7 @@ class LightClient:
         )
         self._segments = stretched  # type: ignore[assignment]
         self._animation = None
+        self._pixels = None
         self.state = LightState(
             power=True,
             rgb=stretched[0],  # type: ignore[arg-type]
@@ -751,7 +870,7 @@ class LightClient:
         )
         # The lamp needs a state round trip before it accepts the next long
         # segment write. Its first reply can still describe the previous
-        # colours, so only a reply matching the first segment replaces the
+        # colors, so only a reply matching the first segment replaces the
         # commanded state.
         await self._confirm_rgb_state(stretched[0], round(brightness * 255 / 100))  # type: ignore[arg-type]
         if self.state is not None:
@@ -759,7 +878,7 @@ class LightClient:
 
     @property
     def animation(self) -> AnimationCommand | None:
-        """The animation last sent, or None after a colour or white command."""
+        """The animation last sent, or None after a color or white command."""
         return self._animation
 
     async def set_animation(self, command: AnimationCommand) -> None:
@@ -778,6 +897,7 @@ class LightClient:
             density=command.density,
             direction=command.direction,
             model_expand=command.model_expand,
+            hsv=command.hsv,
         )
         self._flush_notifications()
         await self._send_inner(
@@ -788,6 +908,7 @@ class LightClient:
         )
         self._segments = None
         self._animation = None
+        self._pixels = None
         commanded = LightState(
             power=True,
             animation_model=command.model,
@@ -814,6 +935,108 @@ class LightClient:
         self._animation = command
         self.state = commanded
 
+    @property
+    def point_count(self) -> int:
+        """LED points to address in a pixel drawing: the strip profile, else the app's 29."""
+        if self.strip_profile is not None and self.strip_profile.point_count:
+            return min(self.strip_profile.point_count, 255)
+        return IOTBT_PIXEL_POINTS
+
+    @property
+    def pixels(self) -> PixelCommand | None:
+        """The pixel drawing last sent, or None after any other command."""
+        return self._pixels
+
+    def _require_symphony(self, what: str) -> ProbeFrame:
+        resolution, probe = self._require_control_resolution()
+        if resolution.codec != "iotbt-ea81":
+            raise RuntimeError(f"{what} need an IOTBT symphony lamp")
+        return probe
+
+    def _commanded_state(self, rgb: tuple[int, int, int], brightness: int) -> LightState:
+        resolution = self.resolution
+        assert resolution is not None
+        return LightState(
+            power=True,
+            rgb=rgb,
+            brightness=round(brightness * 255 / 100),
+            white=0,
+            model_num=resolution.model_num,
+            firmware_version=resolution.firmware_version,
+            product_id=resolution.product_id,
+            assumed=True,
+        )
+
+    async def set_pixels(self, command: PixelCommand) -> None:
+        """Draw one color per LED point with an E1 04 frame (the app's Scribble)."""
+        probe = self._require_symphony("pixel drawings")
+        brightness = max(1, min(100, command.brightness))
+        command = replace(command, brightness=brightness)
+        points = stretch(command.colors, self.point_count)
+        self._flush_notifications()
+        await self._send_inner(
+            iotbt_e1_pixels(
+                points,
+                mode=command.mode,
+                direction=command.direction,
+                density=command.density,
+                speed=command.speed,
+                brightness=brightness,
+            ),
+            probe.transport,
+            note=f"set pixels e1 04 mode {command.mode}",
+            command_family=IOTBT_COMMAND_FAMILY,
+        )
+        lit = next((rgb for rgb in points if any(rgb)), points[0])
+        self._segments = None
+        self._animation = None
+        self.state = self._commanded_state(lit, brightness)
+        reply = await self.query_state(response_timeout=0.75, allow_reads=False)
+        if reply is not None:
+            _LOGGER.debug("State while drawing pixels: %s", reply.raw_hex)
+        self._pixels = command
+        self.state = self._commanded_state(lit, brightness)
+
+    async def play_playlist(self, steps: Sequence[tuple[AnimationCommand, int]]) -> None:
+        """Have the lamp cycle through animations itself with an E1 02 playlist."""
+        probe = self._require_symphony("playlists")
+        encoded = []
+        for command, seconds in steps:
+            encoded.append(
+                (
+                    iotbt_e1_animation(
+                        command.model,
+                        command.colors,
+                        background=command.background,
+                        brightness=max(1, min(100, command.brightness)),
+                        speed=command.speed,
+                        density=command.density,
+                        direction=command.direction,
+                        model_expand=command.model_expand,
+                        hsv=command.hsv,
+                    ),
+                    seconds,
+                )
+            )
+        payload = iotbt_e1_playlist(encoded)
+        self._flush_notifications()
+        await self._send_inner(
+            payload,
+            probe.transport,
+            note=f"play playlist e1 02 ({len(steps)} steps)",
+            command_family=IOTBT_COMMAND_FAMILY,
+        )
+        self._segments = None
+        self._animation = None
+        self._pixels = None
+        first = steps[0][0]
+        commanded = self._commanded_state(first.colors[0], max(1, min(100, first.brightness)))
+        self.state = commanded
+        reply = await self.query_state(response_timeout=0.75, allow_reads=False)
+        if reply is not None:
+            _LOGGER.debug("State while playing a playlist: %s", reply.raw_hex)
+        self.state = commanded
+
     async def set_rgb(
         self,
         red: int,
@@ -834,6 +1057,9 @@ class LightClient:
                 nine_byte=resolution.codec == "classic-9byte",
             )
             await self._send_inner(payload, probe.transport, note="set rgb")
+        elif resolution.codec == CURTAIN_C2_CODEC:
+            await self._set_curtain_rgb(red, green, blue, brightness)
+            return
         elif resolution.codec == "iotbt-ea81":
             payload = iotbt_e1_segment_rgb(
                 red, green, blue, brightness, segment_count=self.segment_count
@@ -841,6 +1067,7 @@ class LightClient:
             expected_brightness = round(brightness * 255 / 100)
             self._segments = None
             self._animation = None
+            self._pixels = None
             self._flush_notifications()
             await self._send_inner(
                 payload,
@@ -918,6 +1145,8 @@ class LightClient:
         experimental_e122: bool = False,
     ) -> None:
         resolution, probe = self._require_control_resolution()
+        if resolution.codec == CURTAIN_C2_CODEC:
+            raise RuntimeError("the IOTBT curtain is RGB-only and has no white channel")
         brightness = max(1, min(100, brightness))
         white_byte = round(brightness * 255 / 100)
         if resolution.codec.startswith("classic"):
@@ -930,6 +1159,7 @@ class LightClient:
             payload = iotbt_3b_white(brightness)
             self._segments = None
             self._animation = None
+            self._pixels = None
             await self._send_inner(
                 payload,
                 probe.transport,
@@ -956,6 +1186,9 @@ class LightClient:
 
     async def set_brightness(self, brightness: int) -> None:
         brightness = max(1, min(100, brightness))
+        if self.resolution and self.resolution.codec == CURTAIN_C2_CODEC:
+            await self._set_curtain_brightness(brightness)
+            return
         if self.resolution and self.resolution.codec == "iotbt-ea81":
             # The 3B 01 standalone brightness command is not accepted by this
             # device. Re-send the current color or white command with the new
@@ -998,6 +1231,233 @@ class LightClient:
         if target is None:
             raise ValueError("the selected characteristic is not writable")
         await self._write(payload, characteristic=target, framing="raw", note="explicit raw write")
+
+    # ------------------------------------------------------------------
+    # IOTBT curtain (product 0xC2). All frames go to FF01 as MagicHome2 transport frames.
+    # ------------------------------------------------------------------
+
+    @property
+    def is_curtain(self) -> bool:
+        return bool(self.resolution and self.resolution.codec == CURTAIN_C2_CODEC)
+
+    @property
+    def curtain_rgb(self) -> tuple[int, int, int] | None:
+        """The last color sent, or None. The device never reports it (assumed state)."""
+        return self._curtain_rgb
+
+    @property
+    def curtain_percent(self) -> int | None:
+        """The last brightness percent sent, or None. The device never reports it."""
+        return self._curtain_percent
+
+    def _curtain_frames(self, payload: bytes, command_family: int) -> list[bytes]:
+        """Frame a curtain command, split into segments like the app (at most 182 bytes)."""
+        max_frame = min(self._max_frame_length() or CURTAIN_MAX_FRAME, CURTAIN_MAX_FRAME)
+        return segment_magichome(
+            payload,
+            self._sequence.next(),
+            command_family=command_family,
+            max_frame_length=max_frame,
+        )
+
+    def _require_curtain(self) -> None:
+        if not self.is_curtain:
+            raise RuntimeError("this device is not a curtain light")
+        if not self.resolution or not self.resolution.repeatable:
+            raise RuntimeError("control requires a repeatable state response from this connection")
+
+    async def _ensure_ff02(self) -> None:
+        if not any(_uuid_is(uuid, "ff02") for uuid in self._notifying):
+            await self._start_notifications(only="ff02")
+
+    async def _send_curtain(self, command: curtain_c2.CurtainCommand, note: str) -> None:
+        """Frame a verified curtain command (segmented if long) and write it to FF01."""
+        await self._ensure_ff02()
+        frames = self._curtain_frames(command.payload, command.cmd_id)
+        await self.send_frames(frames, note=note)
+
+    async def _curtain_ensure_on(self) -> None:
+        """Send power on first if the last known state is off."""
+        if self.state is not None and self.state.power is False:
+            await self._send_curtain(curtain_c2.power(True), "curtain power on")
+            await asyncio.sleep(0.15)
+
+    async def _set_curtain_rgb(self, red: int, green: int, blue: int, brightness: int) -> None:
+        command = curtain_c2.color_rgb(
+            red, green, blue, brightness, calibration=self.curtain_calibration
+        )
+        await self._curtain_ensure_on()
+        await self._send_curtain(command, "curtain color")
+        self._curtain_rgb = (red, green, blue)
+        self._curtain_percent = brightness
+        self.state = LightState(
+            power=True,
+            rgb=(red, green, blue),
+            brightness=round(brightness * 255 / 100),
+            white=0,
+            assumed=True,
+            mode=curtain_c2.MODE_COLOR,
+        )
+
+    async def _set_curtain_brightness(self, brightness: int) -> None:
+        """Brightness is part of every command: resend the active color, effect or animation."""
+        state = self.state
+        if state is not None and state.mode == curtain_c2.MODE_SCENE and state.effect:
+            await self.set_effect(state.effect, state.speed or 50, brightness)
+        elif state is not None and state.mode == curtain_c2.MODE_DIY:
+            play_mode = state.play_mode
+            if play_mode is None:
+                play_mode = curtain_c2.DEFAULT_PLAY_MODE
+            await self.play_animation(play_mode, state.speed or 50, brightness)
+        else:
+            red, green, blue = self._curtain_rgb or (255, 255, 255)
+            await self._set_curtain_rgb(red, green, blue, brightness)
+
+    async def set_effect(self, effect_id: int, speed: int = 50, brightness: int = 100) -> None:
+        """Start a built-in curtain effect (``E0 02``). Effects 1 and 10 are verified."""
+        self._require_curtain()
+        speed = max(1, min(100, speed))
+        brightness = max(1, min(100, brightness))
+        command = curtain_c2.effect(effect_id, speed, brightness)
+        await self._curtain_ensure_on()
+        await self._send_curtain(command, "curtain effect")
+        self._curtain_percent = brightness
+        self.state = LightState(
+            power=True,
+            brightness=round(brightness * 255 / 100),
+            assumed=True,
+            mode=curtain_c2.MODE_SCENE,
+            effect=effect_id,
+            speed=speed,
+        )
+
+    async def play_animation(
+        self,
+        mode: int = curtain_c2.DEFAULT_PLAY_MODE,
+        speed: int = 50,
+        brightness: int = 100,
+    ) -> None:
+        """Play the uploaded animation (``E2 09``): mode 0 and 1 loop, 2 and up hold frame 1."""
+        self._require_curtain()
+        speed = max(1, min(100, speed))
+        brightness = max(1, min(100, brightness))
+        command = curtain_c2.play(mode, speed, brightness)
+        await self._curtain_ensure_on()
+        await self._send_curtain(command, "curtain play")
+        self._curtain_percent = brightness
+        self.state = LightState(
+            power=True,
+            brightness=round(brightness * 255 / 100),
+            assumed=True,
+            mode=curtain_c2.MODE_DIY,
+            play_mode=mode,
+            speed=speed,
+        )
+
+    async def upload_steps(
+        self,
+        steps: list[curtain_c2.UploadStep],
+        *,
+        ack_timeout: float = 4.0,
+        progress: Callable[[str], None] | None = None,
+    ) -> None:
+        """Send prepared upload steps (``EA 01``..``EA 04``) and check the device replies.
+
+        This writes the animation to the device flash. It does not check the codec: the
+        caller must know the device is an IOTBT curtain.
+
+        An acked step is not followed by the next one until its reply arrives. For a
+        content frame that is ``EA 03 <u16 index> <status>`` with the index of the frame
+        just sent, so the device is never sent more than one frame at a time. Raises
+        :class:`curtain_c2.CurtainUploadError` if an acked step gets no matching reply
+        within ``ack_timeout`` seconds or any reply has a non-zero status (status 2 means
+        the upload is too big for the device).
+        """
+        report = progress or (lambda _line: None)
+        await self._ensure_ff02()
+        self._flush_notifications()
+        for step in steps:
+            segments = self._curtain_frames(step.payload, curtain_c2.CMD_UPLOAD)
+            preview = step.payload[:16].hex() + ("..." if len(step.payload) > 16 else "")
+            report(f"{step.name}: {len(step.payload)} B in {len(segments)} frame(s) {preview}")
+            await self.send_frames(segments, note=f"curtain upload {step.name}")
+            if step.acked:
+                await self._wait_upload_ack(step, ack_timeout, report)
+            else:
+                await self._drain_upload_replies(0.05, report)
+
+    async def upload_frames(
+        self,
+        frames: list[list[tuple[int, int, int]]],
+        *,
+        ack_timeout: float = 4.0,
+        progress: Callable[[str], None] | None = None,
+    ) -> None:
+        """Upload buffer-order 20 x 20 frames (at most 128) to the device flash.
+
+        The color calibration of this client is applied to every pixel.
+        """
+        steps = curtain_c2.build_upload(frames, self.curtain_calibration)
+        await self.upload_steps(steps, ack_timeout=ack_timeout, progress=progress)
+
+    async def upload_curtain_animation(
+        self,
+        frames: list[list[tuple[int, int, int]]],
+        *,
+        mode: int = curtain_c2.DEFAULT_PLAY_MODE,
+        speed: int = 50,
+        brightness: int = 100,
+        ack_timeout: float = 4.0,
+    ) -> None:
+        """Upload frames to flash, then play them. For a resolved curtain only."""
+        self._require_curtain()
+        await self.upload_frames(frames, ack_timeout=ack_timeout)
+        await self.play_animation(mode, speed, brightness)
+
+    async def _drain_upload_replies(
+        self, wait_seconds: float, report: Callable[[str], None]
+    ) -> None:
+        while (packet := await self.wait_notification(wait_seconds)) is not None:
+            reply = curtain_c2.parse_upload_reply(packet)
+            if reply is not None:
+                curtain_c2.check_upload_reply(reply)
+                report(f"  reply: EA {reply.step:02x} status {reply.status:#04x}")
+
+    async def _wait_upload_ack(
+        self,
+        step: curtain_c2.UploadStep,
+        wait_seconds: float,
+        report: Callable[[str], None],
+    ) -> None:
+        """Wait for the reply to ``step``: ``EA <step> <status>``, or ``EA 03 <index> <status>``.
+
+        A reply for another content frame does not count as the ack: it is logged and the
+        wait continues until the deadline. A non-zero status in any reply is an error.
+        """
+        expected = step.payload[1]
+        expected_index = int.from_bytes(step.payload[2:4], "big") if expected == 3 else None
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait_seconds
+        while (remaining := deadline - loop.time()) > 0:
+            packet = await self.wait_notification(remaining)
+            if packet is None:
+                break
+            reply = curtain_c2.parse_upload_reply(packet)
+            if reply is None:
+                continue
+            curtain_c2.check_upload_reply(reply)
+            if reply.step == expected and reply.index == expected_index:
+                report(f"  reply: EA {reply.step:02x} status {reply.status:#04x}")
+                return
+            report(
+                f"  ignoring reply EA {reply.step:02x}"
+                + (f" for frame {reply.index}" if reply.index is not None else "")
+                + f" while waiting for '{step.name}'"
+            )
+        raise curtain_c2.CurtainUploadError(
+            f"no reply to upload step '{step.name}' within {wait_seconds:g}s"
+        )
+
 
     async def replay(
         self,
