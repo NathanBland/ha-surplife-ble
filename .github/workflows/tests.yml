@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[test]" voluptuous
+      - run: pip install -e ".[test,reference]" voluptuous
       - run: ruff check custom_components src tests tests_ha
       - run: pytest tests -q -p no:cacheprovider
 
@@ -33,6 +33,7 @@ jobs:
       - run: >-
           pip install "pytest-homeassistant-custom-component==0.13.316"
           bleak-retry-connector lz4 Pillow mypy==2.4.1
+          aiousbwatcher pyserial flux-led==1.2.0 led-ble==1.1.11
       - run: mypy
       # The suites can't share a process (the fake Home Assistant replaces real modules), so
       # coverage is collected in two runs and combined. Every module must reach 95%.
