@@ -72,7 +72,7 @@ Reports about other models are very welcome in the
 
 ## Installation
 
-**You need:** Home Assistant 2025.3 or later, and Bluetooth that Home Assistant can use: a
+**You need:** Home Assistant 2025.10 or later, and Bluetooth that Home Assistant can use: a
 built-in or USB adapter, or an
 [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) near the light.
 

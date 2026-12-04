@@ -108,7 +108,7 @@ HACS review criteria typically require:
 
 ### Prerequisites
 
-- Home Assistant 2024.1+ (for BLE entity support)
+- Home Assistant 2025.10 or later
 - A Bluetooth adapter connected to HA (built-in, USB, or ESPHome proxy)
 - The DX23012 lamp powered on and in BLE range
 
