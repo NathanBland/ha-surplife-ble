@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import enum
 import importlib
@@ -135,6 +136,10 @@ class FakeHass:
     def __init__(self, allowed: tuple[str, ...] = (), config_dir: str = "/config") -> None:
         self.config = FakeConfig(allowed, config_dir)
         self.tasks: list[Any] = []
+
+    @property
+    def loop(self) -> asyncio.AbstractEventLoop:
+        return asyncio.get_running_loop()
 
     def async_create_task(self, coroutine: Any) -> None:
         coroutine.close()
@@ -431,6 +436,8 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             "homeassistant.helpers.device_registry",
             CONNECTION_BLUETOOTH="bluetooth",
             DeviceInfo=dict,
+            # No device registry here, so no device triggers fire.
+            async_get=lambda _hass: SimpleNamespace(async_get_device=lambda **_: None),
         ),
         "homeassistant.helpers.entity_registry": _module("homeassistant.helpers.entity_registry"),
         "homeassistant.helpers.issue_registry": _module(
@@ -485,6 +492,16 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     helpers.service = modules["homeassistant.helpers.service"]  # type: ignore[attr-defined]
     helpers.config_validation = modules["homeassistant.helpers.config_validation"]  # type: ignore[attr-defined]
     helpers.selector = modules["homeassistant.helpers.selector"]  # type: ignore[attr-defined]
+    # The real packages split these out; the fakes keep them in the parent module.
+    for submodule, parent in (
+        ("homeassistant.components.light.const", "homeassistant.components.light"),
+        ("homeassistant.components.media_player.const", "homeassistant.components.media_player"),
+        (
+            "homeassistant.components.media_player.browse_media",
+            "homeassistant.components.media_player",
+        ),
+    ):
+        modules[submodule] = modules[parent]
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     package = importlib.import_module(_INTEGRATION)

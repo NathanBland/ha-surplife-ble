@@ -1,107 +1,89 @@
 # Self-assessment against the Home Assistant Integration Quality Scale.
 # https://www.home-assistant.io/docs/quality_scale/
 # This is a custom integration, so Home Assistant doesn't grade it and manifest.json has no
-# quality_scale key. Current tier: none (Bronze is blocked by the todo items below).
+# quality_scale key. Plan and reasoning: docs/quality-scale-plan.md.
 rules:
   # Bronze
   action-setup:
-    status: todo
-    comment: >-
-      The entity actions are registered per entry in light.async_setup_entry. Move them to
-      async_setup with service.async_register_platform_entity_service.
-  appropriate-polling:
     status: done
     comment: >-
-      Polls every 15 s only while a persistent link is kept (disconnect delay 0). Otherwise a
-      configurable idle poll (default 5 min, 0 turns it off). The light also pushes state
-      changes while connected.
+      async_setup registers the nine entity actions once, from light.async_setup_services,
+      so they exist even while no entry is loaded.
+  appropriate-polling: done
   brands: done
   common-modules:
-    status: todo
+    status: done
     comment: >-
-      The coordinator is in coordinator.py, but there is no entity.py. Each platform builds
-      its own DeviceInfo and coordinator wiring.
-  config-flow: done
+      entity.py holds SurplifeEntity (has_entity_name, the full DeviceInfo, unique ID
+      prefix); coordinator.py holds the coordinator.
   config-flow-test-coverage:
-    status: todo
+    status: done
     comment: >-
-      Only the options flow is tested. The user, manual and bluetooth steps, the
-      already-configured abort and the error paths have no tests.
+      tests_ha/test_config_flow.py covers user, manual, bluetooth, reconfigure and options,
+      every abort and every error, each recovering to the next step.
+  config-flow: done
   dependency-transparency: done
   docs-actions: done
-  docs-conditions:
-    status: exempt
-    comment: The integration provides no conditions.
-  docs-triggers:
-    status: exempt
-    comment: The integration provides no triggers.
   docs-high-level-description: done
   docs-installation-instructions: done
   docs-removal-instructions:
-    status: todo
-    comment: The README doesn't say how to remove the integration.
-  entity-event-setup:
     status: done
-    comment: >-
-      Entities subscribe through CoordinatorEntity. Platform listeners use
-      entry.async_on_unload.
+    comment: README "Removing the integration".
+  entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done
-  runtime-data: done
+  runtime-data:
+    status: done
+    comment: Typed as SurplifeConfigEntry = ConfigEntry[SurplifeRuntimeData].
   test-before-configure:
-    status: todo
-    comment: >-
-      Manual entry connects and reads the light before creating the entry. A discovered
-      light is only checked for a connectable Bluetooth route.
+    status: done
+    comment: Discovered, picked and typed lights are all connected to before the entry is created.
   test-before-setup:
-    status: todo
+    status: done
     comment: >-
-      async_setup_entry never raises ConfigEntryNotReady; the first refresh runs as a
-      background task. It should raise when no connectable route to the light exists.
+      async_setup_entry raises ConfigEntryNotReady while no connectable route reaches the
+      light, and raises a repair issue saying why.
   unique-config-entry: done
 
   # Silver
   action-exceptions:
-    status: todo
+    status: done
     comment: >-
-      Actions raise HomeAssistantError, including for invalid input such as an unsupported
-      light, an unknown effect or a missing saved effect. Those should be
-      ServiceValidationError.
+      Bad input and requests the light can't do raise ServiceValidationError; device and
+      Bluetooth failures raise HomeAssistantError (errors.py).
   config-entry-unloading: done
   docs-configuration-parameters: done
   docs-installation-parameters:
-    status: todo
-    comment: >-
-      The README's Setup section explains where to find the address but not the optional
-      Name field.
+    status: done
+    comment: README Setup has a table of the fields.
   entity-unavailable: done
   integration-owner: done
   log-when-unavailable: done
   parallel-updates:
-    status: todo
-    comment: No platform sets PARALLEL_UPDATES.
+    status: done
+    comment: >-
+      1 on light, number and media_player (one BLE link per light); 0 on image and event,
+      which only read coordinator data.
   reauthentication-flow:
     status: exempt
     comment: >-
-      The lights have no credentials. They are local Bluetooth devices with no account,
-      password or token.
+      "If the integration doesn't require any form of authentication, this rule doesn't
+      apply." The lights are local Bluetooth devices with no account, password or key.
   test-coverage:
     status: todo
-    comment: >-
-      88% overall. Below 95%: __init__ 13%, diagnostics 0%, config_flow 50%, core/scanner 42%,
-      light 79%, and client, protocol, framing, capture, animation, advert, coordinator, hci,
-      moods and statediff between 84% and 94%.
+    comment: Both suites together must reach 95% per module; not yet.
 
   # Gold
   devices: done
-  diagnostics: done
-  discovery: done
+  diagnostics:
+    status: done
+    comment: async_redact_data removes the address, title and unique ID; a test checks it.
   discovery-update-info:
-    status: exempt
+    status: done
     comment: >-
-      The light is identified by its Bluetooth address, which is also the config entry's
-      unique ID, so there is no host or IP to update. The coordinator already follows the
-      newest BLEDevice and connection route from every advertisement.
+      A new advertisement for a configured light hands the BLEDevice to its coordinator,
+      or reloads an entry waiting in setup retry, before aborting already_configured.
+  discovery: done
   docs-data-update: done
   docs-examples: done
   docs-known-limitations: done
@@ -109,52 +91,54 @@ rules:
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases: done
+  docs-conditions:
+    status: done
+    comment: README "Automation triggers and conditions" (device_condition.py effect_is).
+  docs-triggers:
+    status: done
+    comment: >-
+      README "Automation triggers and conditions": device_trigger.py offers effect_changed
+      and the external_turned_on/off/changed triggers, plus the External change event.
   dynamic-devices:
-    status: exempt
+    status: done
     comment: >-
-      Each config entry is one Bluetooth light, so no devices appear after setup. Segment
-      entities are already added at runtime once the light reports segment support.
+      Segment lights are added once the lamp reports its segments, and the curtain's
+      entities once its codec resolves, without a reload.
   entity-category:
-    status: todo
-    comment: >-
-      No entity sets a category. The curtain's Screen preview image and Animation speed
-      number are candidates for diagnostic and config.
+    status: done
+    comment: Animation speed is CONFIG; Screen preview is DIAGNOSTIC.
   entity-device-class:
     status: done
     comment: >-
-      No device class fits: lights have none, and the curtain screen isn't a TV, speaker or
-      receiver.
+      No device class fits any entity. Light and image have none. Animation speed is a
+      unitless 1-100 setting, which no NumberDeviceClass describes. The Screen is an LED
+      curtain, not a tv, speaker or receiver. External change is a state report, not a
+      button press, doorbell or motion (the EventDeviceClass values).
   entity-disabled-by-default:
-    status: todo
+    status: done
     comment: >-
-      A segment lamp adds 20 or more per-segment light entities, all enabled. Consider
-      disabling them by default.
-  entity-translations:
-    status: todo
-    comment: >-
-      The segment lights use translation_key. The curtain's Screen, Screen preview and
-      Animation speed entities use hard-coded _attr_name.
+      Segment lights start disabled on new lights: effects and scenes don't need them.
+      Existing registry entries keep their setting.
+  entity-translations: done
   exception-translations:
-    status: todo
-    comment: About 30 HomeAssistantError raises use untranslated f-strings.
-  icon-translations:
-    status: todo
-    comment: There is no icons.json for the entities or actions.
+    status: done
+    comment: Every raise has a translation key; a scaffold test checks each is in strings.json.
+  icon-translations: done
   reconfiguration-flow:
-    status: exempt
+    status: done
     comment: >-
-      The only setup setting is the Bluetooth address, which is the device's identity and
-      unique ID. Everything else is changed in the options flow.
+      Rename, or move the entities of a replaced lamp to its new address, keeping entity IDs
+      and history.
   repair-issues:
-    status: exempt
+    status: done
     comment: >-
-      There is no problem the user needs to fix in Home Assistant. Connection problems show
-      as unavailable entities and log entries.
+      No connectable scanner, no connectable route, out of connection slots and unknown
+      product. Each clears itself once the cause goes away.
   stale-devices:
-    status: exempt
+    status: done
     comment: >-
-      Each config entry has exactly one device. Removing the entry removes the device, so
-      there are no stale devices to clean up.
+      async_remove_config_entry_device lets the user remove any device of the entry except
+      the light's current one.
 
   # Platinum
   async-dependency:
@@ -169,4 +153,4 @@ rules:
       Home Assistant's shared session from async_get_clientsession.
   strict-typing:
     status: todo
-    comment: mypy --strict reports 52 errors in 11 files. There is no py.typed and no mypy job in CI.
+    comment: mypy --strict reports errors; there is no py.typed and no mypy job in CI yet.

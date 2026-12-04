@@ -1,5 +1,10 @@
 {
   "entity": {
+    "event": {
+      "external_change": {
+        "default": "mdi:gesture-tap-button"
+      }
+    },
     "image": {
       "screen_preview": {
         "default": "mdi:image-frame"

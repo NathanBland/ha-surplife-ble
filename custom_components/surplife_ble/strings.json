@@ -293,14 +293,18 @@
     }
   },
   "entity": {
-    "light": {
-      "segment": {
-        "name": "Segment {number}"
-      }
-    },
-    "number": {
-      "animation_speed": {
-        "name": "Animation speed"
+    "event": {
+      "external_change": {
+        "name": "External change",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "turned_on": "Turned on",
+              "turned_off": "Turned off",
+              "changed": "Changed"
+            }
+          }
+        }
       }
     },
     "image": {
@@ -308,9 +312,19 @@
         "name": "Screen preview"
       }
     },
+    "light": {
+      "segment": {
+        "name": "Segment {number}"
+      }
+    },
     "media_player": {
       "screen": {
         "name": "Screen"
+      }
+    },
+    "number": {
+      "animation_speed": {
+        "name": "Animation speed"
       }
     }
   },
@@ -404,6 +418,20 @@
     "unsupported_product": {
       "title": "{name} is an unknown Surplife product",
       "description": "{name} reports product ID {product_id} (version {version}), which the Surplife app's product list doesn't have. It may work only partly. Please open an issue with the light's diagnostics so it can be added."
+    }
+  },
+  "device_automation": {
+    "condition_type": {
+      "effect_is": "{entity_name} shows an effect"
+    },
+    "trigger_type": {
+      "effect_changed": "{entity_name} effect changed",
+      "external_turned_on": "Turned on at the light, by a remote or by the app",
+      "external_turned_off": "Turned off at the light, by a remote or by the app",
+      "external_changed": "Changed at the light, by a remote or by the app"
+    },
+    "extra_fields": {
+      "effect": "Effect"
     }
   }
 }

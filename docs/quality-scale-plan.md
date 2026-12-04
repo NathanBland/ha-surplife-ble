@@ -55,8 +55,9 @@ resolved here, in tier order. Each rule lands as its own small commit with tests
 | discovery-update-info | Implement it. The exception covers only devices that "can't be discovered", and these lights can be. If the bluetooth step finds a configured entry, it hands the new `BLEDevice` to the coordinator, reloads an entry stuck in setup retry, and then aborts `already_configured`. |
 | dynamic-devices | Mark done. Segment light entities are added at runtime once the lamp reports segment support, and the curtain entities are added once the codec resolves. |
 | entity-category | Animation speed becomes `EntityCategory.CONFIG`. Screen preview becomes `EntityCategory.DIAGNOSTIC`. |
-| entity-device-class | Mark done with a reason per entity. Light and image have no device classes. No `NumberDeviceClass` fits a unitless 1–100 speed. No `MediaPlayerDeviceClass` (tv, speaker, receiver) fits an LED curtain. |
-| entity-disabled-by-default | **Left as todo for the user to decide.** Choosing whether segment lights start disabled is a UX decision, not a code fix. |
+| entity-device-class | Mark done with a reason per entity. Light and image have no device classes. No `NumberDeviceClass` fits a unitless 1–100 speed. No `MediaPlayerDeviceClass` (tv, speaker, receiver) fits an LED curtain. No `EventDeviceClass` (button, doorbell, motion) fits the External change event. |
+| entity-disabled-by-default | Done, as the user decided: segment lights start disabled on new lights (effects and scenes don't need them). Existing installs keep their registry setting. The README says how to enable them. |
+| docs-triggers, docs-conditions | Implemented rather than exempted, at the user's request. `device_trigger.py`: `effect_changed` (optional target effect) and `external_turned_on`, `external_turned_off`, `external_changed` for changes made at the light, by a remote or by the app. `device_condition.py`: `effect_is`. An `event` entity, External change, records the same changes. Pushed state fires all three external types; a poll that finds the power flipped fires on/off. HA's built-in light and media_player triggers aren't duplicated. README section "Automation triggers and conditions". |
 | entity-translations | Screen, Screen preview and Animation speed get `translation_key`s in `strings.json`. |
 | exception-translations | Every raise uses `translation_domain=DOMAIN, translation_key=…`, with an `exceptions` section in `strings.json`. |
 | icon-translations | Add `icons.json` for the services, segment lights, Screen, Screen preview and Animation speed. |
@@ -77,7 +78,5 @@ resolved here, in tier order. Each rule lands as its own small commit with tests
 | Rule | Quoted exception |
 |---|---|
 | reauthentication-flow | "If the integration doesn't require any form of authentication, this rule doesn't apply." |
-| docs-conditions | "If the integration does not provide any conditions, this rule does not apply." |
-| docs-triggers | "If the integration does not provide any triggers, this rule does not apply." |
 
 Every other exemption in the first assessment was dropped and is implemented above.

@@ -11,3 +11,4 @@ captures/*.jsonl
 captures/*.log
 captures/*.zip
 
+.coverage*

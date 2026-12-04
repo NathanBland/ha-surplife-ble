@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -31,6 +32,11 @@ from .const import (
     CONF_IDLE_POLL_INTERVAL,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
+    DOMAIN,
+    EVENT_EXTERNAL_CHANGE,
+    EXTERNAL_CHANGED,
+    EXTERNAL_TURNED_OFF,
+    EXTERNAL_TURNED_ON,
     UPDATE_INTERVAL,
 )
 from .core import curtain_c2
@@ -156,6 +162,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._connect_failed_at: float | None = None
         # None until the first connection says whether a slots issue is open.
         self._slots_issue: bool | None = None
+        self._external_listeners: list[Callable[[str], None]] = []
         self._disconnect_timer: asyncio.TimerHandle | None = None
         self._disconnect_task: asyncio.Task[None] | None = None
         self._segment_target: list[tuple[int, int, int]] | None = None
@@ -616,14 +623,50 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         if self.data is not None and state.raw_hex == self.data.raw_hex:
             return
         _LOGGER.debug("Surplife BLE device %s pushed state %s", self.address, state.raw_hex)
+        previous = self.data
         self._record_success()
         self.async_set_updated_data(self._apply_curtain_assumed(self._reconcile_assumed_rgb(state)))
+        if previous is not None:
+            if state.power != previous.power:
+                kind = EXTERNAL_TURNED_ON if state.power else EXTERNAL_TURNED_OFF
+            else:
+                kind = EXTERNAL_CHANGED
+            self._async_fire_external_change(kind)
+
+    def async_add_external_listener(self, listener: Callable[[str], None]) -> Callable[[], None]:
+        """Call ``listener`` with the change type whenever the light changes on its own."""
+        self._external_listeners.append(listener)
+        return lambda: self._external_listeners.remove(listener)
+
+    def _async_fire_external_change(self, kind: str) -> None:
+        """Tell the event entity and device triggers that the light changed on its own.
+
+        The lamp reports the new state, not what changed it, so a press of its
+        button, a remote and the Surplife app all look the same.
+        """
+        from homeassistant.helpers import device_registry as dr
+
+        for listener in list(self._external_listeners):
+            listener(kind)
+        device = dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, self.address)})
+        if device is not None:
+            self.hass.bus.async_fire(EVENT_EXTERNAL_CHANGE, {"device_id": device.id, "type": kind})
 
     async def _async_update_data(self) -> LightState:
+        previous = self.data
         try:
-            return await self._async_locked_update()
+            state = await self._async_locked_update()
         finally:
             self._end_operation()
+        if previous is not None and previous.power is not None and state.power is not None:
+            if state.power != previous.power:
+                # Home Assistant didn't send it: every command updates ``data``.
+                # Fire once the refresh has stored the new state, so automations see it.
+                self.hass.loop.call_soon(
+                    self._async_fire_external_change,
+                    EXTERNAL_TURNED_ON if state.power else EXTERNAL_TURNED_OFF,
+                )
+        return state
 
     async def _async_locked_update(self) -> LightState:
         async with self._operation_lock:
