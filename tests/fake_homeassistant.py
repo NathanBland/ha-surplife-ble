@@ -379,6 +379,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         "homeassistant.config_entries": _module(
             "homeassistant.config_entries",
             ConfigEntry=object,
+            ConfigEntryState=SimpleNamespace(LOADED="loaded", SETUP_RETRY="setup_retry"),
             ConfigFlow=ConfigFlow,
             ConfigFlowResult=dict,
             OptionsFlow=OptionsFlow,
@@ -408,6 +409,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             CONNECTION_BLUETOOTH="bluetooth",
             DeviceInfo=dict,
         ),
+        "homeassistant.helpers.entity_registry": _module("homeassistant.helpers.entity_registry"),
         "homeassistant.helpers.entity_platform": _module(
             "homeassistant.helpers.entity_platform",
             AddConfigEntryEntitiesCallback=object,
@@ -446,6 +448,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     components.bluetooth = modules["homeassistant.components.bluetooth"]  # type: ignore[attr-defined]
     components.media_source = modules["homeassistant.components.media_source"]  # type: ignore[attr-defined]
     helpers.device_registry = modules["homeassistant.helpers.device_registry"]  # type: ignore[attr-defined]
+    helpers.entity_registry = modules["homeassistant.helpers.entity_registry"]  # type: ignore[attr-defined]
     helpers.entity_platform = modules["homeassistant.helpers.entity_platform"]  # type: ignore[attr-defined]
     helpers.service = modules["homeassistant.helpers.service"]  # type: ignore[attr-defined]
     helpers.config_validation = modules["homeassistant.helpers.config_validation"]  # type: ignore[attr-defined]
