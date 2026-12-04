@@ -130,3 +130,40 @@ def test_reassembler_drops_lost_segments_and_handles_other_frames() -> None:
     frame = wrap_magichome(b"\x01\x02\x03\x04", 1)
     assert reassembler.feed(frame[:9]) == []
     assert reassembler.feed(frame[9:]) == [frame]
+
+
+def test_segmented_frames_reassemble_and_short_ones_stay_whole() -> None:
+    from custom_components.surplife_ble.core.framing import NotificationReassembler
+
+    assert segment_magichome(b"\x01\x02", 1, max_frame_length=20, command_family=0x0A) == [
+        wrap_magichome(b"\x01\x02", 1, command_family=0x0A)
+    ]
+    payload = bytes(range(60))
+    frames = segment_magichome(payload, 7, max_frame_length=20, command_family=0x0A)
+    assert len(frames) > 2
+    reassembler = NotificationReassembler()
+    results = [reassembler.feed(frame) for frame in frames]
+    assert results[-1] == [payload]
+    assert all(result == [] for result in results[:-1])
+
+
+def test_reassembler_skips_acks_and_takes_short_ea81_states() -> None:
+    from custom_components.surplife_ble.core.framing import (
+        CTRL_TYPE_ACK,
+        MAGIC_MARKER,
+        NotificationReassembler,
+    )
+
+    reassembler = NotificationReassembler()
+    ack = bytes((CTRL_TYPE_ACK, 0x01)) + MAGIC_MARKER + bytes(3)
+    assert reassembler.feed(ack) == []
+    short_state = b"\xea\x81" + bytes(19)
+    assert reassembler.feed(short_state) == [short_state]
+
+
+def test_a_command_family_prefix_is_a_candidate() -> None:
+    inner = b"\x81\x01\x02"
+    assert any(
+        candidate == inner and framing.endswith("command-family")
+        for candidate, framing in candidate_payloads(b"\x0a" + inner)
+    )
