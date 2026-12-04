@@ -8,11 +8,10 @@ from .const import DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.device_registry import DeviceEntry
     from homeassistant.helpers.typing import ConfigType
 
     from .coordinator import SurplifeConfigEntry
-
-
 
 
 def _config_schema() -> Any:
@@ -121,6 +120,22 @@ async def async_unload_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) ->
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         await entry.runtime_data.coordinator.async_disconnect()
     return unload_ok
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: SurplifeConfigEntry, device: DeviceEntry
+) -> bool:
+    """Let a device be deleted unless it is the light this entry controls now.
+
+    Devices left behind by an earlier address (before a reconfigure) can go.
+    """
+    from homeassistant.const import CONF_ADDRESS
+
+    address = entry.data[CONF_ADDRESS].upper()
+    return not any(
+        domain == DOMAIN and identifier.upper() == address
+        for domain, identifier in device.identifiers
+    )
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> None:

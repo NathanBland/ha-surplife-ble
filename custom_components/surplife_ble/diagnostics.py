@@ -4,23 +4,33 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 
 from .coordinator import SurplifeConfigEntry
+
+# The address is the light's MAC; the title often names a room.
+TO_REDACT = {CONF_ADDRESS, "title", "unique_id"}
 
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SurplifeConfigEntry
 ) -> dict[str, Any]:
-    """Return diagnostics for a config entry."""
+    """Return diagnostics for a config entry, without the light's address or name."""
+    return async_redact_data(_diagnostics(entry), TO_REDACT)
+
+
+def _diagnostics(entry: SurplifeConfigEntry) -> dict[str, Any]:
     coordinator = entry.runtime_data.coordinator
     state = coordinator.data
-
     return {
         "entry": {
             "title": entry.title,
+            "unique_id": entry.unique_id,
             "address": coordinator.address,
             "version": entry.version,
+            "options": dict(entry.options),
         },
         "connection_mode": "persistent" if coordinator.keep_connected else "on_demand",
         "disconnect_delay": coordinator.disconnect_delay,

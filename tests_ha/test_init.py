@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.surplife_ble import async_remove_config_entry_device
 from custom_components.surplife_ble.const import DOMAIN
+from custom_components.surplife_ble.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import ADDRESS, setup
 
@@ -45,3 +51,30 @@ async def test_segment_lights_start_disabled(
     ]
     assert segments
     assert all(e.disabled_by is er.RegistryEntryDisabler.INTEGRATION for e in segments)
+
+
+async def test_only_devices_of_other_addresses_can_be_removed(
+    hass: HomeAssistant, entry: MockConfigEntry, ble_route: dict, lamp: Any
+) -> None:
+    await setup(hass, entry)
+    devices = dr.async_get(hass)
+    light = devices.async_get_device(identifiers={(DOMAIN, ADDRESS)})
+    stale = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "AA:BB:CC:DD:EE:FF")}
+    )
+    assert light is not None
+    assert not await async_remove_config_entry_device(hass, entry, light)
+    assert await async_remove_config_entry_device(hass, entry, stale)
+
+
+async def test_diagnostics_leave_out_the_address_and_name(
+    hass: HomeAssistant, entry: MockConfigEntry, ble_route: dict, lamp: Any
+) -> None:
+    await setup(hass, entry)
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(data)
+    assert ADDRESS not in text and ADDRESS.lower() not in text
+    assert "Floor lamp" not in text
+    assert data["entry"]["address"] == "**REDACTED**"
+    assert data["connected"] in (True, False)
+    assert data["state"]["power"] is not None
