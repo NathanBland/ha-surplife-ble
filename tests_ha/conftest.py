@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from test_client import FakeIotbtBleakClient  # noqa: E402
 
 from custom_components.surplife_ble.const import DOMAIN  # noqa: E402
+from custom_components.surplife_ble.core.client import LightClient  # noqa: E402
 
 ADDRESS = "08:65:F0:96:30:4F"
 BLE_DEVICE = BLEDevice(ADDRESS, "IOTBT437", None)
@@ -55,15 +56,15 @@ def ble_route() -> Generator[dict[str, BLEDevice | None]]:
             return None
         return route["connectable" if connectable else "passive"]
 
-    with patch(
-        "homeassistant.components.bluetooth.async_ble_device_from_address", _lookup
-    ):
+    with patch("homeassistant.components.bluetooth.async_ble_device_from_address", _lookup):
         yield route
 
 
 @pytest.fixture
-def lamp() -> Generator[FakeIotbtBleakClient]:
-    """The fake lamp every connection reaches."""
+def lamp(monkeypatch: pytest.MonkeyPatch) -> Generator[FakeIotbtBleakClient]:
+    """The fake lamp every connection reaches. It answers at once, so waits are short."""
+    for method in (LightClient.probe, LightClient.query_state, LightClient.query_strip_profile):
+        monkeypatch.setitem(method.__kwdefaults__, "response_timeout", 0.05)
     fake = FakeIotbtBleakClient()
 
     async def _connect(*_args: Any, **_kwargs: Any) -> FakeIotbtBleakClient:

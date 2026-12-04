@@ -39,7 +39,9 @@ async def test_segment_lights_start_disabled(
     await setup(hass, entry)
     registry = er.async_get(hass)
     segments = [
-        e for e in er.async_entries_for_config_entry(registry, entry.entry_id) if "segment" in e.unique_id
+        e
+        for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if "segment" in e.unique_id
     ]
     assert segments
     assert all(e.disabled_by is er.RegistryEntryDisabler.INTEGRATION for e in segments)
