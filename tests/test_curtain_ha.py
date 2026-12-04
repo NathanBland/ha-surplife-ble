@@ -600,7 +600,7 @@ async def test_screen_features(ha: SimpleNamespace) -> None:
         flags.PLAY_MEDIA | flags.PLAY | flags.PAUSE | flags.STOP
         | flags.TURN_ON | flags.TURN_OFF | flags.BROWSE_MEDIA
     )  # fmt: skip
-    assert screen._attr_name == "Screen"
+    assert screen._attr_translation_key == "screen"
 
 
 @pytest.mark.asyncio
@@ -775,7 +775,8 @@ async def test_preview_updates_after_each_upload(ha: SimpleNamespace, tmp_path: 
 async def test_speed_number_definition(ha: SimpleNamespace) -> None:
     coordinator, _ = await make_curtain(ha)
     number = ha.number.SurplifeAnimationSpeed(coordinator)
-    assert number._attr_name == "Animation speed"
+    assert number._attr_translation_key == "animation_speed"
+    assert number._attr_entity_category == "config"
     assert (number._attr_native_min_value, number._attr_native_max_value) == (1, 100)
     assert number._attr_native_step == 1
     assert number._attr_mode == ha.NumberMode.SLIDER

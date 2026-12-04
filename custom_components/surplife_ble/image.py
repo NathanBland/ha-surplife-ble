@@ -5,11 +5,15 @@ from __future__ import annotations
 from datetime import datetime
 
 from homeassistant.components.image import ImageEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .entity import SurplifeEntity
+
+# Read-only: the picture comes from the coordinator, never from the light.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -38,7 +42,8 @@ class SurplifeScreenPreview(SurplifeEntity, ImageEntity):
     It is kept in memory, so it is empty after Home Assistant restarts until the next upload.
     """
 
-    _attr_name = "Screen preview"
+    _attr_translation_key = "screen_preview"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_content_type = "image/png"
 
     def __init__(self, hass: HomeAssistant, coordinator: SurplifeCoordinator) -> None:

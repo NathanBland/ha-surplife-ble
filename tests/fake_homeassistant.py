@@ -395,7 +395,10 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             SelectSelectorMode=SelectSelectorMode,
         ),
         "homeassistant.const": _module(
-            "homeassistant.const", CONF_ADDRESS="address", CONF_NAME="name"
+            "homeassistant.const",
+            CONF_ADDRESS="address",
+            CONF_NAME="name",
+            EntityCategory=SimpleNamespace(CONFIG="config", DIAGNOSTIC="diagnostic"),
         ),
         "homeassistant.core": _module(
             "homeassistant.core", HomeAssistant=object, callback=lambda func: func

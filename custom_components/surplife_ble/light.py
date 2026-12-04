@@ -213,6 +213,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
 
 
+# Every command goes over the light's one Bluetooth link.
+PARALLEL_UPDATES = 1
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SurplifeConfigEntry,

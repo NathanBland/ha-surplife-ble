@@ -297,6 +297,21 @@
       "segment": {
         "name": "Segment {number}"
       }
+    },
+    "number": {
+      "animation_speed": {
+        "name": "Animation speed"
+      }
+    },
+    "image": {
+      "screen_preview": {
+        "name": "Screen preview"
+      }
+    },
+    "media_player": {
+      "screen": {
+        "name": "Screen"
+      }
     }
   },
   "selector": {

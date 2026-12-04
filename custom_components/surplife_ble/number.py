@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .entity import SurplifeEntity
+
+# Every command goes over the light's one Bluetooth link.
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
@@ -38,7 +42,8 @@ class SurplifeAnimationSpeed(SurplifeEntity, NumberEntity):
     otherwise. Setting it plays the stored animation at that speed (``E2 09``).
     """
 
-    _attr_name = "Animation speed"
+    _attr_translation_key = "animation_speed"
+    _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value = 1
     _attr_native_max_value = 100
     _attr_native_step = 1

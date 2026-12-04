@@ -23,6 +23,10 @@ from .entity import SurplifeEntity
 PLAY_MODE_HOLD = 2  # E2 09 mode 2 and up hold frame 1
 
 
+# Every command goes over the light's one Bluetooth link.
+PARALLEL_UPDATES = 1
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SurplifeConfigEntry,
@@ -46,7 +50,7 @@ async def async_setup_entry(
 class SurplifeScreen(SurplifeEntity, MediaPlayerEntity):
     """The curtain as a screen. Images and GIFs are uploaded to its flash."""
 
-    _attr_name = "Screen"
+    _attr_translation_key = "screen"
     _attr_supported_features = (
         MediaPlayerEntityFeature.PLAY_MEDIA
         | MediaPlayerEntityFeature.PLAY
