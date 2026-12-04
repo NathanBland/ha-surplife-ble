@@ -336,8 +336,56 @@
     }
   },
   "exceptions": {
+    "command_failed": {
+      "message": "The light didn't carry out the command: {error}"
+    },
+    "curtain_only_options": {
+      "message": "The source and the upload options are only for curtain lights."
+    },
+    "invalid_media": {
+      "message": "Can't use this picture: {error}"
+    },
+    "invalid_request": {
+      "message": "The light can't do that: {error}"
+    },
+    "no_animations": {
+      "message": "This light doesn't support animations."
+    },
+    "no_library": {
+      "message": "Saved effects need a segment lamp or a curtain that is connected and identified."
+    },
+    "no_picture_to_save": {
+      "message": "Nothing to save. Give a source picture, or upload one with the upload animation action first."
+    },
+    "no_pixels": {
+      "message": "This light doesn't support pixel drawings."
+    },
+    "no_playlists": {
+      "message": "This light doesn't support playlists."
+    },
+    "no_saved_effect": {
+      "message": "This light has no saved effect called {name}."
+    },
+    "no_segments": {
+      "message": "This light doesn't support a color per segment."
+    },
+    "not_a_curtain": {
+      "message": "This light isn't a curtain, or it isn't connected yet."
+    },
+    "not_a_playlist_step": {
+      "message": "{effect} can't be a playlist step. Use a scene, a built-in animation or a saved animation."
+    },
     "not_reachable": {
       "message": "No connectable Bluetooth adapter or proxy can reach the light at {address} yet."
+    },
+    "nothing_to_save": {
+      "message": "Nothing to save. Start an animation, preset or colors from Home Assistant first, because the lamp can't report effects set in the app."
+    },
+    "unknown_effect": {
+      "message": "This light has no effect called {effect}."
+    },
+    "unsupported_media_type": {
+      "message": "Media type {media_type} isn't supported. Use an image type or a URL."
     }
   }
 }

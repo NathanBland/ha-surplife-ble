@@ -18,6 +18,7 @@ _INTEGRATION = "custom_components.surplife_ble"
 _MODULES = (
     "coordinator",
     "entity",
+    "errors",
     "light",
     "media_player",
     "image",
@@ -28,6 +29,20 @@ _MODULES = (
 
 
 class HomeAssistantError(Exception):
+    def __init__(
+        self,
+        *args: object,
+        translation_domain: str | None = None,
+        translation_key: str | None = None,
+        translation_placeholders: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(*args)
+        self.translation_domain = translation_domain
+        self.translation_key = translation_key
+        self.translation_placeholders = translation_placeholders
+
+
+class ServiceValidationError(HomeAssistantError):
     pass
 
 
@@ -404,7 +419,9 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             "homeassistant.core", HomeAssistant=object, callback=lambda func: func
         ),
         "homeassistant.exceptions": _module(
-            "homeassistant.exceptions", HomeAssistantError=HomeAssistantError
+            "homeassistant.exceptions",
+            HomeAssistantError=HomeAssistantError,
+            ServiceValidationError=ServiceValidationError,
         ),
         "homeassistant.helpers": _module("homeassistant.helpers"),
         "homeassistant.helpers.device_registry": _module(

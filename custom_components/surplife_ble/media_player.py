@@ -12,13 +12,13 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import animation
 from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .core import curtain_c2
 from .entity import SurplifeEntity
+from .errors import command_error, invalid
 
 PLAY_MODE_HOLD = 2  # E2 09 mode 2 and up hold frame 1
 
@@ -100,15 +100,17 @@ class SurplifeScreen(SurplifeEntity, MediaPlayerEntity):
         try:
             await self.coordinator.async_play_animation(mode)
         except (RuntimeError, ValueError, OSError, TimeoutError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     async def async_play_media(
         self, media_type: str, media_id: str, **kwargs: Any
     ) -> None:
         """Upload an image or GIF (media source, http(s) URL or allowed path) and play it."""
         if not animation.is_supported_media_type(media_type):
-            raise HomeAssistantError(
-                f"unsupported media type {media_type!r}: use an image/* type or url"
+            raise invalid(
+                "unsupported_media_type",
+                f"unsupported media type {media_type!r}: use an image/* type or url",
+                media_type=media_type,
             )
         source = await animation.async_resolve_media(self.hass, media_id, self.entity_id)
         await animation.async_upload(

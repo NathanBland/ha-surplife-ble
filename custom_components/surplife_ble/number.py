@@ -5,11 +5,11 @@ from __future__ import annotations
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .entity import SurplifeEntity
+from .errors import command_error
 
 # Every command goes over the light's one Bluetooth link.
 PARALLEL_UPDATES = 1
@@ -57,7 +57,7 @@ class SurplifeAnimationSpeed(SurplifeEntity, NumberEntity):
         try:
             await self.coordinator.async_play_animation(speed=round(value))
         except (RuntimeError, ValueError, OSError, TimeoutError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     @callback
     def _handle_coordinator_update(self) -> None:

@@ -15,12 +15,14 @@ from urllib.parse import urlparse
 
 from aiohttp import ClientTimeout
 from homeassistant.components import media_source
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import get_url
 
+from .const import DOMAIN
 from .core import curtain_c2
 from .core.library import FrameOptions, LibraryEntry, LibraryError
+from .errors import command_error
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -34,8 +36,16 @@ _DOWNLOAD_CHUNK = 64 * 1024
 _PLAIN_MEDIA_TYPES = {"url", "image", "animation"}
 
 
-class AnimationError(HomeAssistantError):
-    """A clear, user-facing animation error."""
+class AnimationError(ServiceValidationError):
+    """A picture, file or URL that can't be used."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            message,
+            translation_domain=DOMAIN,
+            translation_key="invalid_media",
+            translation_placeholders={"error": message},
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,7 +257,7 @@ async def async_upload(
             preview_png=decoded.preview_png,
         )
     except (curtain_c2.CurtainUploadError, RuntimeError, ValueError, OSError, TimeoutError) as err:
-        raise AnimationError(str(err)) from err
+        raise command_error(err) from err
     # Kept so save_effect can store what is playing now.
     coordinator.last_upload = (
         source.data,
@@ -335,5 +345,5 @@ async def async_play_saved(
             coordinator.set_preview(entry.name, decoded.preview_png)
             await library.async_set_flash(digest, entry.id)
     except (curtain_c2.CurtainUploadError, RuntimeError, ValueError, OSError, TimeoutError) as err:
-        raise AnimationError(str(err)) from err
+        raise command_error(err) from err
     return upload

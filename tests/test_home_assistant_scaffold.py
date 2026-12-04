@@ -41,3 +41,32 @@ def test_services_yaml_matches_service_strings() -> None:
         assert f"\n{name}:" in f"\n{services_yaml}"
         for field in service["fields"]:
             assert f"    {field}:" in services_yaml
+
+
+def _raised_translation_keys() -> set[str]:
+    """Translation keys the integration raises, through errors.invalid() or keywords."""
+    keys: set[str] = set()
+    for path in INTEGRATION.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            if name == "invalid" and node.args and isinstance(node.args[0], ast.Constant):
+                keys.add(node.args[0].value)
+            for keyword in node.keywords:
+                if keyword.arg == "translation_key" and isinstance(keyword.value, ast.Constant):
+                    keys.add(keyword.value.value)
+    return keys
+
+
+def test_every_raised_error_is_translated() -> None:
+    strings = json.loads((INTEGRATION / "strings.json").read_text())
+    raised = _raised_translation_keys()
+    assert {"command_failed", "invalid_request", "invalid_media", "not_reachable"} <= raised
+    assert raised <= set(strings["exceptions"]), raised - set(strings["exceptions"])
+
+
+def test_icons_cover_every_action() -> None:
+    icons = json.loads((INTEGRATION / "icons.json").read_text())
+    services = json.loads((INTEGRATION / "strings.json").read_text())["services"]
+    assert set(icons["services"]) == set(services)
