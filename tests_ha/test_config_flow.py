@@ -281,6 +281,31 @@ async def test_reconfigure_moves_a_replaced_lamp(
     assert moved is not None and moved.identifiers == {(DOMAIN, NEW_ADDRESS)}
 
 
+async def test_reconfigure_upper_cases_a_legacy_address(
+    hass: HomeAssistant, ble_route: dict, connect_error: list
+) -> None:
+    """An old entry stored its typed address in lower case: renaming keeps its entities."""
+    legacy = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Old", data={CONF_ADDRESS: ADDRESS.lower()}
+    )
+    legacy.add_to_hass(hass)
+    devices, entities = dr.async_get(hass), er.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=legacy.entry_id, identifiers={(DOMAIN, ADDRESS.lower())}
+    )
+    main = entities.async_get_or_create("light", DOMAIN, ADDRESS.lower(), config_entry=legacy)
+    result = await legacy.start_reconfigure_flow(hass)
+    with patch("custom_components.surplife_ble.async_setup_entry", return_value=True):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_ADDRESS: ADDRESS.lower(), CONF_NAME: "Desk"}
+        )
+    assert result["reason"] == "reconfigure_successful"
+    assert legacy.data[CONF_ADDRESS] == ADDRESS and legacy.title == "Desk"
+    assert entities.async_get(main.entity_id).unique_id == ADDRESS
+    moved = devices.async_get(device.id)
+    assert moved is not None and moved.identifiers == {(DOMAIN, ADDRESS)}
+
+
 async def test_reconfigure_refuses_another_lights_address(
     hass: HomeAssistant, entry: MockConfigEntry, ble_route: dict
 ) -> None:

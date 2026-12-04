@@ -280,8 +280,7 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             address = user_input[CONF_ADDRESS].strip().upper()
             name = user_input.get(CONF_NAME, "").strip() or entry.title
-            moved = address != entry.unique_id
-            if moved:
+            if address != entry.unique_id:
                 # The address is the light's identity: a new one must not belong
                 # to another entry.
                 await self.async_set_unique_id(address)
@@ -290,7 +289,9 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
             if error:
                 errors[CONF_ADDRESS] = error
             else:
-                if moved:
+                # Entries made before addresses were upper-cased keep a lower-case
+                # one; re-key them too, or the reload would make new entities.
+                if address != entry.data[CONF_ADDRESS]:
                     _async_move_to_address(self.hass, entry, address)
                 return self.async_update_reload_and_abort(
                     entry,
