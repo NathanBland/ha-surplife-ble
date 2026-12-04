@@ -17,6 +17,7 @@ from custom_components.surplife_ble.core.models import LightState
 def _clear_coordinator_module() -> Any:
     yield
     sys.modules.pop("custom_components.surplife_ble.coordinator", None)
+    sys.modules.pop("custom_components.surplife_ble.issues", None)
 
 
 def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -28,6 +29,17 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
     core = ModuleType("homeassistant.core")
     helpers = ModuleType("homeassistant.helpers")
     update_coordinator = ModuleType("homeassistant.helpers.update_coordinator")
+    issue_registry = ModuleType("homeassistant.helpers.issue_registry")
+    issue_registry.IssueSeverity = SimpleNamespace(WARNING="warning")  # type: ignore[attr-defined]
+    issue_registry.issues = {}  # type: ignore[attr-defined]
+    issue_registry.async_create_issue = (  # type: ignore[attr-defined]
+        lambda _hass, _domain, issue_id, **kwargs: issue_registry.issues.__setitem__(
+            issue_id, kwargs
+        )
+    )
+    issue_registry.async_delete_issue = (  # type: ignore[attr-defined]
+        lambda _hass, _domain, issue_id: issue_registry.issues.pop(issue_id, None)
+    )
 
     class DataUpdateCoordinator:
         @classmethod
@@ -82,6 +94,7 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
     homeassistant.core = core  # type: ignore[attr-defined]
     homeassistant.helpers = helpers  # type: ignore[attr-defined]
     helpers.update_coordinator = update_coordinator  # type: ignore[attr-defined]
+    helpers.issue_registry = issue_registry  # type: ignore[attr-defined]
 
     for name, module in {
         "homeassistant": homeassistant,
@@ -92,6 +105,7 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
         "homeassistant.core": core,
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.update_coordinator": update_coordinator,
+        "homeassistant.helpers.issue_registry": issue_registry,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
     sys.modules.pop("custom_components.surplife_ble.coordinator", None)
@@ -106,6 +120,7 @@ class FakeHass:
 class FakeEntry:
     title = "Test light"
     data = {"address": "DEVICE"}
+    entry_id = "entry1"
     options: dict[str, Any] = {}
 
 
@@ -573,7 +588,7 @@ async def test_set_segments_powers_on_an_off_lamp_first(
     assert order == ["power", "set_segments"]
 
 
-class OnDemandEntry:
+class OnDemandEntry(FakeEntry):
     title = "Test light"
     data = {"address": "DEVICE"}
 

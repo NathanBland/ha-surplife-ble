@@ -104,10 +104,6 @@ def clamp(value: int, minimum: int, maximum: int) -> int:
     return max(minimum, min(maximum, value))
 
 
-def percent_to_byte(value: int) -> int:
-    return round(clamp(value, 0, 100) * 255 / 100)
-
-
 def byte_to_percent(value: int) -> int:
     return round(clamp(value, 0, 255) * 100 / 255)
 

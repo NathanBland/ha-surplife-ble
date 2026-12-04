@@ -407,3 +407,159 @@ def test_iotbt_e1_segment_rgb_clamps_brightness() -> None:
     assert cmd[10] == 100  # clamped to 100
     cmd_low = iotbt_e1_segment_rgb(255, 0, 0, -5)
     assert cmd_low[10] == 0  # clamped to 0
+
+
+def test_byte_to_percent_clamps() -> None:
+    from custom_components.surplife_ble.core.protocol import byte_to_percent
+
+    assert byte_to_percent(255) == 100
+    assert byte_to_percent(300) == 100
+    assert byte_to_percent(-5) == 0
+
+
+CURTAIN_STATE = bytes.fromhex("ea810100c20323620164f00000000000010190000001020300")
+
+
+def test_an_experimental_curtain_product_is_flagged() -> None:
+    state = bytearray(CURTAIN_STATE)
+    state[4] = 0xAC  # product 172 uses the curtainLightE2 protocol
+    classified = classify_packet(bytes(state))
+    assert classified is not None
+    assert "experimental" in classified[0].capabilities
+
+
+def test_parse_state_returns_none_for_unknown_or_bad_curtain_data() -> None:
+    from unittest.mock import patch
+
+    assert parse_state(b"\x00\x01\x02") is None
+    with patch(
+        "custom_components.surplife_ble.core.protocol.curtain_c2.parse_state",
+        return_value=None,
+    ):
+        assert parse_state(CURTAIN_STATE) is None
+
+
+def test_an_unresolved_ea81_layout_reports_power_only() -> None:
+    state = bytearray(20)
+    state[0:2] = b"\xea\x81"
+    state[4] = 0x01
+    state[5] = 0x01
+    classified = classify_packet(bytes(state))
+    assert classified is not None
+    assert classified[0].codec == "unresolved-ea81"
+    parsed = parse_state(bytes(state))
+    assert parsed is not None
+    assert parsed.rgb is None
+
+
+def test_original_66_frames_parse() -> None:
+    frame = bytes((0x66, 0x04, 0x23, 0x41, 0x21, 0x00, 10, 20, 30, 5, 0x99))
+    classified = classify_packet(frame)
+    assert classified is not None
+    assert classified[0].frame_family == "original-66"
+    parsed = parse_state(frame)
+    assert parsed is not None
+    assert parsed.power is True
+    assert parsed.rgb == (10, 20, 30)
+    assert parsed.brightness == 30
+
+
+def test_classic_and_original_builders() -> None:
+    from custom_components.surplife_ble.core.protocol import (
+        classic_white,
+        original_power,
+    )
+
+    assert original_power(True) == bytes((0xCC, 0x23, 0x33))
+    assert original_power(False) == bytes((0xCC, 0x24, 0x33))
+    assert len(classic_rgb(1, 2, 3, nine_byte=True)) == 9
+    assert len(classic_rgb(1, 2, 3, nine_byte=False)) == 8
+    assert classic_white(300, nine_byte=True)[4:6] == bytes((255, 255))
+    assert checksum_valid(classic_white(10, nine_byte=False))
+    assert len(classic_white(10, nine_byte=False)) == 8
+
+
+def test_iotbt_e0_3b_and_e2_color_builders() -> None:
+    from custom_components.surplife_ble.core.protocol import iotbt_e0_3b_rgb, iotbt_e2_rgb
+
+    command = iotbt_e0_3b_rgb(255, 0, 0, 150)
+    assert len(command) == 15
+    assert command[7] == 100
+    assert command[10:13] == bytes((255, 0, 0))
+
+    assert iotbt_e2_rgb(9, 9, 9, 100)[2] == 0  # white
+    assert iotbt_e2_rgb(255, 250, 250, 100)[2] == 0  # too pale to have a hue
+    colored = iotbt_e2_rgb(0, 0, 255, 100)
+    assert colored[2] != 0
+    assert colored[3] == 0xE0 | 31
+    assert iotbt_e2_rgb(0, 0, 255, 0)[3] == 0xE0
+
+
+def test_e1_segment_builder_rejects_bad_input() -> None:
+    from custom_components.surplife_ble.core.protocol import iotbt_e1_segments
+
+    with pytest.raises(ValueError):
+        iotbt_e1_segments([], 50)
+    with pytest.raises(ValueError):
+        iotbt_e1_segments([(1, 2, 3)], brightness=[50, 60])
+    with pytest.raises(ValueError):
+        iotbt_e1_segments([(1, 2)], 50)
+    assert iotbt_e1_segments([(1, 2, 3), (4, 5, 6)], brightness=[10, 20])[:7] == bytes.fromhex(
+        "e1030002000002"
+    )
+
+
+def test_symphony_config_edges() -> None:
+    from custom_components.surplife_ble.core.framing import with_checksum
+    from custom_components.surplife_ble.core.protocol import parse_symphony_config
+
+    good = with_checksum(bytes((0x00, 0x63, 0x00, 0x30, 0x00, 0x06, 0x01, 0x02, 0x00, 0x03)))
+    profile = parse_symphony_config(good)
+    assert profile is not None
+    assert profile.segment_count == 6
+    assert parse_symphony_config(good[:-1] + bytes(((good[-1] + 1) & 0xFF,))) is None
+    no_segments = with_checksum(bytes((0x00, 0x63, 0x00, 0x30, 0x00, 0x00, 1, 2, 0, 3)))
+    assert parse_symphony_config(no_segments) is None
+    assert parse_symphony_config(b"\x00\x01") is None
+
+
+def test_extended_builders_and_transport() -> None:
+    from custom_components.surplife_ble.core.protocol import (
+        extended_e0_white,
+        extended_zone_power_off,
+        frame_for_transport,
+    )
+
+    assert extended_e0_white(50) == extended_e0_rgb(255, 255, 255, 50)
+    assert extended_zone_power_off(0x23)[:4] == bytes((0xE0, 0x01, 0x00, 0x23))
+    with pytest.raises(ValueError):
+        extended_zone_power_off(0x10)
+    fill = experimental_e122_fill(0, 0, 0, white=255)
+    assert fill[7:12] == bytes((0, 100, 0, 0, 100))
+    with pytest.raises(ValueError):
+        frame_for_transport(b"\x01", "carrier-pigeon", 1)
+
+
+def test_e1_color_pixel_and_playlist_builders_reject_bad_input() -> None:
+    from custom_components.surplife_ble.core.protocol import (
+        _e1_color_record,
+        iotbt_e1_animation,
+        iotbt_e1_pixels,
+        iotbt_e1_playlist,
+    )
+
+    with pytest.raises(ValueError):
+        _e1_color_record((1, 2))
+    with pytest.raises(ValueError):
+        iotbt_e1_pixels([])
+    with pytest.raises(ValueError):
+        iotbt_e1_pixels([(1, 2, 3)], mode=300)
+    with pytest.raises(ValueError):
+        iotbt_e1_playlist([])
+    with pytest.raises(ValueError):
+        iotbt_e1_playlist([(b"\xe1\x02\x00", 5)])
+    step = iotbt_e1_animation(1, [(255, 0, 0)])
+    with pytest.raises(ValueError):
+        iotbt_e1_playlist([(step + bytes(256), 5)])
+    with pytest.raises(ValueError):
+        iotbt_e1_playlist([(step, 0)])

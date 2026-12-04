@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import enum
 import importlib
@@ -17,6 +18,9 @@ import voluptuous as vol
 _INTEGRATION = "custom_components.surplife_ble"
 _MODULES = (
     "coordinator",
+    "entity",
+    "errors",
+    "issues",
     "light",
     "media_player",
     "image",
@@ -27,6 +31,20 @@ _MODULES = (
 
 
 class HomeAssistantError(Exception):
+    def __init__(
+        self,
+        *args: object,
+        translation_domain: str | None = None,
+        translation_key: str | None = None,
+        translation_placeholders: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(*args)
+        self.translation_domain = translation_domain
+        self.translation_key = translation_key
+        self.translation_placeholders = translation_placeholders
+
+
+class ServiceValidationError(HomeAssistantError):
     pass
 
 
@@ -119,6 +137,10 @@ class FakeHass:
         self.config = FakeConfig(allowed, config_dir)
         self.tasks: list[Any] = []
 
+    @property
+    def loop(self) -> asyncio.AbstractEventLoop:
+        return asyncio.get_running_loop()
+
     def async_create_task(self, coroutine: Any) -> None:
         coroutine.close()
 
@@ -129,6 +151,7 @@ class FakeHass:
 class FakeEntry:
     title = "Test curtain"
     data = {"address": "DEVICE"}
+    entry_id = "entry1"
 
     def __init__(self, options: dict[str, Any] | None = None) -> None:
         self.unload: list[Any] = []
@@ -150,6 +173,11 @@ class FakePlatform:
 
     def async_register_entity_service(self, name: str, schema: Any, method: str) -> None:
         self.services[name] = (schema, method)
+
+    def async_register_platform_entity_service(
+        self, _hass: Any, _domain: str, name: str, *, schema: Any, func: str, **_kwargs: Any
+    ) -> None:
+        self.services[name] = (schema, func)
 
 
 def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
@@ -303,6 +331,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     session = FakeSession()
     media = SimpleNamespace(resolved={}, browse_calls=[], resolve_calls=[])
+    issues: dict[str, dict[str, Any]] = {}
 
     def is_media_source_id(media_id: str) -> bool:
         return media_id.startswith("media-source://")
@@ -340,6 +369,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ),
         "homeassistant.components.light": _module(
             "homeassistant.components.light",
+            DOMAIN="light",
             ATTR_BRIGHTNESS="brightness",
             ATTR_EFFECT="effect",
             EFFECT_OFF="off",
@@ -372,6 +402,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         "homeassistant.config_entries": _module(
             "homeassistant.config_entries",
             ConfigEntry=object,
+            ConfigEntryState=SimpleNamespace(LOADED="loaded", SETUP_RETRY="setup_retry"),
             ConfigFlow=ConfigFlow,
             ConfigFlowResult=dict,
             OptionsFlow=OptionsFlow,
@@ -387,19 +418,35 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             SelectSelectorMode=SelectSelectorMode,
         ),
         "homeassistant.const": _module(
-            "homeassistant.const", CONF_ADDRESS="address", CONF_NAME="name"
+            "homeassistant.const",
+            CONF_ADDRESS="address",
+            CONF_NAME="name",
+            EntityCategory=SimpleNamespace(CONFIG="config", DIAGNOSTIC="diagnostic"),
         ),
         "homeassistant.core": _module(
             "homeassistant.core", HomeAssistant=object, callback=lambda func: func
         ),
         "homeassistant.exceptions": _module(
-            "homeassistant.exceptions", HomeAssistantError=HomeAssistantError
+            "homeassistant.exceptions",
+            HomeAssistantError=HomeAssistantError,
+            ServiceValidationError=ServiceValidationError,
         ),
         "homeassistant.helpers": _module("homeassistant.helpers"),
         "homeassistant.helpers.device_registry": _module(
             "homeassistant.helpers.device_registry",
             CONNECTION_BLUETOOTH="bluetooth",
             DeviceInfo=dict,
+            # No device registry here, so no device triggers fire.
+            async_get=lambda _hass: SimpleNamespace(async_get_device=lambda **_: None),
+        ),
+        "homeassistant.helpers.entity_registry": _module("homeassistant.helpers.entity_registry"),
+        "homeassistant.helpers.issue_registry": _module(
+            "homeassistant.helpers.issue_registry",
+            IssueSeverity=SimpleNamespace(WARNING="warning"),
+            async_create_issue=lambda _hass, _domain, issue_id, **kwargs: issues.__setitem__(
+                issue_id, kwargs
+            ),
+            async_delete_issue=lambda _hass, _domain, issue_id: issues.pop(issue_id, None),
         ),
         "homeassistant.helpers.entity_platform": _module(
             "homeassistant.helpers.entity_platform",
@@ -411,6 +458,12 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             DataUpdateCoordinator=DataUpdateCoordinator,
             UpdateFailed=UpdateFailed,
             CoordinatorEntity=CoordinatorEntity,
+        ),
+        "homeassistant.helpers.service": _module(
+            "homeassistant.helpers.service",
+            async_register_platform_entity_service=lambda *a, **k: (
+                modules_platform[0].async_register_platform_entity_service(*a, **k)
+            ),
         ),
         "homeassistant.helpers.storage": _module("homeassistant.helpers.storage", Store=FakeStore),
         "homeassistant.helpers.aiohttp_client": _module(
@@ -425,6 +478,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             boolean=boolean,
             byte=vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
             ensure_list=lambda value: value if isinstance(value, list) else [value],
+            config_entry_only_config_schema=lambda _domain: None,
         ),
     }
     modules_platform: list[FakePlatform] = [FakePlatform()]
@@ -432,9 +486,22 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     components.bluetooth = modules["homeassistant.components.bluetooth"]  # type: ignore[attr-defined]
     components.media_source = modules["homeassistant.components.media_source"]  # type: ignore[attr-defined]
     helpers.device_registry = modules["homeassistant.helpers.device_registry"]  # type: ignore[attr-defined]
+    helpers.issue_registry = modules["homeassistant.helpers.issue_registry"]  # type: ignore[attr-defined]
+    helpers.entity_registry = modules["homeassistant.helpers.entity_registry"]  # type: ignore[attr-defined]
     helpers.entity_platform = modules["homeassistant.helpers.entity_platform"]  # type: ignore[attr-defined]
+    helpers.service = modules["homeassistant.helpers.service"]  # type: ignore[attr-defined]
     helpers.config_validation = modules["homeassistant.helpers.config_validation"]  # type: ignore[attr-defined]
     helpers.selector = modules["homeassistant.helpers.selector"]  # type: ignore[attr-defined]
+    # The real packages split these out; the fakes keep them in the parent module.
+    for submodule, parent in (
+        ("homeassistant.components.light.const", "homeassistant.components.light"),
+        ("homeassistant.components.media_player.const", "homeassistant.components.media_player"),
+        (
+            "homeassistant.components.media_player.browse_media",
+            "homeassistant.components.media_player",
+        ),
+    ):
+        modules[submodule] = modules[parent]
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     package = importlib.import_module(_INTEGRATION)
@@ -446,6 +513,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return SimpleNamespace(
         session=session,
         media=media,
+        raised_issues=issues,
         platform=modules_platform[0],
         PlayMedia=PlayMedia,
         ColorMode=ColorMode,

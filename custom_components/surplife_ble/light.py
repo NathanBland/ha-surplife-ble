@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
 
@@ -16,19 +17,19 @@ from homeassistant.components.light import (
     LightEntity,
     LightEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.light import (
+    DOMAIN as LIGHT_DOMAIN,
+)
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_platform
+from homeassistant.helpers import service
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import animation
 from .const import DOMAIN
-from .coordinator import SurplifeCoordinator
+from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .core import curtain_c2
 from .core.animations import ANIMATION_NAMES, DIRECTIONS, AnimationCommand
 from .core.library import (
@@ -46,11 +47,14 @@ from .core.library import (
     segments_from_params,
     segments_params,
 )
+from .core.models import LightState
 from .core.moods import MOOD_NAMES, mood_named
 from .core.pixels import DEFAULT_DENSITY, DEFAULT_SPEED, PIXEL_MODES, PixelCommand
 from .core.presets import PRESET_NAMES, matching_preset
 from .core.products import product_for
 from .core.protocol import IOTBT_PLAYLIST_MAX_STEPS
+from .entity import SurplifeEntity
+from .errors import command_error, invalid
 
 SERVICE_SET_SEGMENTS = "set_segments"
 SERVICE_SET_ANIMATION = "set_animation"
@@ -188,14 +192,40 @@ PLAY_EFFECT_SCHEMA = {
     vol.Optional(ATTR_FORCE_UPLOAD, default=False): cv.boolean,
 }
 
+_SERVICES: tuple[tuple[str, dict[Any, Any], str], ...] = (
+    (SERVICE_SET_SEGMENTS, SET_SEGMENTS_SCHEMA, "async_set_segments"),
+    (SERVICE_SET_ANIMATION, SET_ANIMATION_SCHEMA, "async_set_animation"),
+    (SERVICE_UPLOAD_ANIMATION, UPLOAD_ANIMATION_SCHEMA, "async_upload_animation"),
+    (SERVICE_PLAY_ANIMATION, PLAY_ANIMATION_SCHEMA, "async_play_animation"),
+    (SERVICE_SAVE_EFFECT, SAVE_EFFECT_SCHEMA, "async_save_effect"),
+    (SERVICE_DELETE_EFFECT, DELETE_EFFECT_SCHEMA, "async_delete_effect"),
+    (SERVICE_SET_PIXELS, SET_PIXELS_SCHEMA, "async_set_pixels"),
+    (SERVICE_PLAY_PLAYLIST, PLAY_PLAYLIST_SCHEMA, "async_play_playlist"),
+    (SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, "async_play_effect"),
+)
+
+
+@callback
+def async_setup_services(hass: HomeAssistant) -> None:
+    """Register the light actions once, when the integration loads."""
+    for name, schema, method in _SERVICES:
+        service.async_register_platform_entity_service(
+            hass, DOMAIN, name, entity_domain=LIGHT_DOMAIN, schema=schema, func=method
+        )
+
+
+
+# Every command goes over the light's one Bluetooth link.
+PARALLEL_UPDATES = 1
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SurplifeConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Create the whole-lamp entity, plus segment entities once supported."""
-    coordinator: SurplifeCoordinator = entry.runtime_data.coordinator
+    coordinator = entry.runtime_data.coordinator
     async_add_entities([SurplifeLight(coordinator, entry)])
     added_segments = False
 
@@ -213,34 +243,7 @@ async def async_setup_entry(
     # Segment support is only known after the first poll identifies the lamp.
     entry.async_on_unload(coordinator.async_add_listener(_async_add_segments))
     _async_add_segments()
-    platform = entity_platform.async_get_current_platform()
-    platform.async_register_entity_service(
-        SERVICE_SET_SEGMENTS, SET_SEGMENTS_SCHEMA, "async_set_segments"
-    )
-    platform.async_register_entity_service(
-        SERVICE_SET_ANIMATION, SET_ANIMATION_SCHEMA, "async_set_animation"
-    )
-    platform.async_register_entity_service(
-        SERVICE_UPLOAD_ANIMATION, UPLOAD_ANIMATION_SCHEMA, "async_upload_animation"
-    )
-    platform.async_register_entity_service(
-        SERVICE_PLAY_ANIMATION, PLAY_ANIMATION_SCHEMA, "async_play_animation"
-    )
-    platform.async_register_entity_service(
-        SERVICE_SAVE_EFFECT, SAVE_EFFECT_SCHEMA, "async_save_effect"
-    )
-    platform.async_register_entity_service(
-        SERVICE_DELETE_EFFECT, DELETE_EFFECT_SCHEMA, "async_delete_effect"
-    )
-    platform.async_register_entity_service(
-        SERVICE_SET_PIXELS, SET_PIXELS_SCHEMA, "async_set_pixels"
-    )
-    platform.async_register_entity_service(
-        SERVICE_PLAY_PLAYLIST, PLAY_PLAYLIST_SCHEMA, "async_play_playlist"
-    )
-    platform.async_register_entity_service(
-        SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, "async_play_effect"
-    )
+
 
 
 def _supports_segments(coordinator: SurplifeCoordinator) -> bool:
@@ -249,24 +252,14 @@ def _supports_segments(coordinator: SurplifeCoordinator) -> bool:
     return resolution is not None and "segments" in resolution.capabilities
 
 
-def _device_info(coordinator: SurplifeCoordinator) -> DeviceInfo:
-    return DeviceInfo(identifiers={(DOMAIN, coordinator.address)})
-
-
-# The curtain's Screen, preview and speed entities sit under the light's device.
-curtain_device_info = _device_info
-
-
-class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
+class SurplifeLight(SurplifeEntity, LightEntity):
     """Whole-lamp RGB/single-white controls only."""
 
-    _attr_has_entity_name = True
     _attr_name = None
     _attr_supported_color_modes = {ColorMode.RGB, ColorMode.WHITE}
 
-    def __init__(self, coordinator: SurplifeCoordinator, entry: ConfigEntry) -> None:
+    def __init__(self, coordinator: SurplifeCoordinator, entry: SurplifeConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = coordinator.address
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.address)},
             connections={(dr.CONNECTION_BLUETOOTH, coordinator.address)},
@@ -282,7 +275,8 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
 
     @callback
     def _async_update_attrs(self) -> None:
-        state = self.coordinator.data
+        # None until the first refresh, whatever the coordinator's type says.
+        state: LightState | None = self.coordinator.data
         if state is None:
             return
         self._attr_is_on = state.power
@@ -398,9 +392,9 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 try:
                     await self.coordinator.async_set_mood(effect, requested_brightness)
                 except (RuntimeError, ValueError) as err:
-                    raise HomeAssistantError(str(err)) from err
+                    raise command_error(err) from err
             else:
-                raise HomeAssistantError(f"unknown effect {effect}")
+                raise invalid("unknown_effect", f"unknown effect {effect}", effect=effect)
         elif effect == EFFECT_OFF and ATTR_RGB_COLOR not in kwargs:
             rgb = self.rgb_color or (255, 255, 255)
             await self.coordinator.async_set_rgb(rgb, brightness)
@@ -429,7 +423,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 try:
                     effect_id = curtain_c2.effect_id_from_name(effect)
                 except ValueError as err:
-                    raise HomeAssistantError(str(err)) from err
+                    raise command_error(err) from err
                 await self.coordinator.async_set_effect(effect_id, percent)
         elif ATTR_RGB_COLOR in kwargs:
             await self.coordinator.async_set_rgb(kwargs[ATTR_RGB_COLOR], brightness)
@@ -462,15 +456,15 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
     async def async_play_animation(self, **kwargs: Any) -> None:
         """Play the animation stored in the curtain's flash (entity service)."""
         if not self.coordinator.is_curtain:
-            raise animation.AnimationError(
-                "this device is not a curtain light, or it is not connected yet"
+            raise invalid(
+                "not_a_curtain", "this device is not a curtain light, or it is not connected yet"
             )
         try:
             await self.coordinator.async_play_animation(
                 kwargs[ATTR_MODE], kwargs[ATTR_SPEED], kwargs[ATTR_BRIGHTNESS]
             )
         except (RuntimeError, ValueError, OSError, TimeoutError) as err:
-            raise animation.AnimationError(str(err)) from err
+            raise command_error(err) from err
 
     async def async_set_segments(
         self, colors: list[tuple[int, int, int]], brightness: int | None = None
@@ -479,11 +473,11 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         client = self.coordinator.client
         resolution = client.resolution if client is not None else None
         if resolution is not None and "segments" not in resolution.capabilities:
-            raise HomeAssistantError("this light does not support per-segment color")
+            raise invalid("no_segments", "this light does not support per-segment color")
         try:
             await self.coordinator.async_set_segments(list(colors), brightness)
         except (RuntimeError, ValueError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     async def async_set_animation(
         self,
@@ -497,7 +491,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
     ) -> None:
         """Start a built-in animation with custom options (entity service)."""
         if not _supports_segments(self.coordinator):
-            raise HomeAssistantError("this light does not support animations")
+            raise invalid("no_animations", "this light does not support animations")
         await self._async_animate(
             effect,
             brightness=brightness,
@@ -519,7 +513,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
     ) -> None:
         """Draw one color per LED point and animate it (entity service)."""
         if not _supports_segments(self.coordinator):
-            raise HomeAssistantError("this light does not support pixel drawings")
+            raise invalid("no_pixels", "this light does not support pixel drawings")
         command = PixelCommand(
             colors=tuple(colors),
             mode=PIXEL_MODES[mode],
@@ -531,14 +525,14 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         try:
             await self.coordinator.async_set_pixels(command)
         except (RuntimeError, ValueError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     async def async_play_playlist(
         self, steps: list[dict[str, Any]], brightness: int | None = None
     ) -> None:
         """Have the lamp cycle through scenes and animations by itself (entity service)."""
         if not _supports_segments(self.coordinator):
-            raise HomeAssistantError("this light does not support playlists")
+            raise invalid("no_playlists", "this light does not support playlists")
         if brightness is None:
             state = self.coordinator.data
             brightness = state.brightness if state is not None and state.brightness else 255
@@ -550,7 +544,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             ]
             await self.coordinator.async_play_playlist(commands)
         except (LibraryError, RuntimeError, ValueError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     def _playlist_command(self, effect: str, percent: int) -> AnimationCommand:
         """The animation command for a playlist step: a scene, animation or saved one."""
@@ -562,9 +556,11 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         elif effect in ANIMATION_NAMES:
             command = self.coordinator.animation_command(effect)
         else:
-            raise HomeAssistantError(
+            raise invalid(
+                "not_a_playlist_step",
                 f"{effect!r} cannot be a playlist step: use a scene, a built-in animation "
-                "or a saved animation"
+                "or a saved animation",
+                effect=effect,
             )
         return replace(command, brightness=percent)
 
@@ -587,7 +583,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         entry = library.get(name) if library is not None else None
         return entry if entry is not None and entry.kind in self._library_kinds() else None
 
-    def _matching_saved_segments(self, segments: list[Any] | None) -> str | None:
+    def _matching_saved_segments(self, segments: Sequence[Any] | None) -> str | None:
         library = self.coordinator.library
         if library is None or not segments:
             return None
@@ -610,9 +606,10 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
     def _require_library(self) -> Any:
         library = self.coordinator.library
         if library is None or not self._library_kinds():
-            raise HomeAssistantError(
+            raise invalid(
+                "no_library",
                 "saved effects need a symphony segment lamp or a curtain light that is "
-                "connected and identified"
+                "connected and identified",
             )
         return library
 
@@ -646,7 +643,7 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                     brightness=percent,
                 )
         except (LibraryError, RuntimeError, ValueError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     async def async_save_effect(self, **kwargs: Any) -> None:
         """Save what this light shows now (or a curtain picture) as a named effect."""
@@ -659,8 +656,9 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 await self._async_save_picture(library, name, reserved, kwargs, frame_fields)
             else:
                 if ATTR_SOURCE in kwargs or frame_fields:
-                    raise HomeAssistantError(
-                        "source and the upload options are only for curtain lights"
+                    raise invalid(
+                        "curtain_only_options",
+                        "source and the upload options are only for curtain lights",
                     )
                 command = self.coordinator.animation
                 pixels = self.coordinator.pixels
@@ -672,13 +670,14 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
                 elif colors is not None:
                     kind, params = KIND_SEGMENTS, segments_params(colors)
                 else:
-                    raise HomeAssistantError(
+                    raise invalid(
+                        "nothing_to_save",
                         "nothing to save: start an animation, preset or colors from Home "
-                        "Assistant first (the lamp cannot report effects set in the app)"
+                        "Assistant first (the lamp cannot report effects set in the app)",
                     )
                 await library.async_add(name, kind, params, reserved=reserved)
         except LibraryError as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
         self.coordinator.async_update_listeners()
 
     async def _async_save_picture(
@@ -697,9 +696,10 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
             source = animation.AnimationSource(data, source_name)
             options = FrameOptions.from_dict({**last.to_dict(), **frame_fields})
         else:
-            raise HomeAssistantError(
+            raise invalid(
+                "no_picture_to_save",
                 "nothing to save: give a source picture, or upload one with "
-                "upload_animation first"
+                "upload_animation first",
             )
         # Fail now, not when the effect is played, if the picture cannot be used.
         await animation.async_check_source(self.hass, source, options)
@@ -716,25 +716,33 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         """Delete a saved effect (and its picture)."""
         library = self._require_library()
         if self._saved_entry(kwargs[ATTR_NAME]) is None:
-            raise HomeAssistantError(f"this light has no saved effect called {kwargs[ATTR_NAME]!r}")
+            raise invalid(
+                "no_saved_effect",
+                f"this light has no saved effect called {kwargs[ATTR_NAME]!r}",
+                name=kwargs[ATTR_NAME],
+            )
         try:
             await library.async_delete(kwargs[ATTR_NAME])
         except LibraryError as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
         self.coordinator.async_update_listeners()
 
     async def async_play_effect(self, **kwargs: Any) -> None:
         """Play a saved effect; ``force_upload`` rewrites a curtain's flash anyway."""
         entry = self._saved_entry(kwargs[ATTR_NAME])
         if entry is None:
-            raise HomeAssistantError(f"this light has no saved effect called {kwargs[ATTR_NAME]!r}")
+            raise invalid(
+                "no_saved_effect",
+                f"this light has no saved effect called {kwargs[ATTR_NAME]!r}",
+                name=kwargs[ATTR_NAME],
+            )
         await self._async_play_entry(entry, None, force_upload=kwargs[ATTR_FORCE_UPLOAD])
 
     async def _async_animate(self, effect: str, **options: Any) -> None:
         try:
             await self.coordinator.async_set_animation(effect, **options)
         except (RuntimeError, ValueError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_set_power(False)
@@ -745,24 +753,24 @@ class SurplifeLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         self.async_write_ha_state()
 
 
-class SurplifeSegmentLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
+class SurplifeSegmentLight(SurplifeEntity, LightEntity):
     """One addressable segment of a symphony lamp (segment 1 is the top).
 
     The lamp has a single brightness, so a segment's brightness is applied by
     scaling its color.
     """
 
-    _attr_has_entity_name = True
     _attr_supported_color_modes = {ColorMode.RGB}
     _attr_color_mode = ColorMode.RGB
     _attr_translation_key = "segment"
+    # 20+ per lamp. Effects, scenes and actions address segments through the main
+    # light, so these are opt-in (only new registrations; existing ones are kept).
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, coordinator: SurplifeCoordinator, index: int) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, f"-segment-{index + 1}")
         self._index = index
-        self._attr_unique_id = f"{coordinator.address}-segment-{index + 1}"
         self._attr_translation_placeholders = {"number": str(index + 1)}
-        self._attr_device_info = _device_info(coordinator)
         self._async_update_attrs()
 
     @property
@@ -804,7 +812,7 @@ class SurplifeSegmentLight(CoordinatorEntity[SurplifeCoordinator], LightEntity):
         try:
             await self.coordinator.async_set_segment_color(self._index, rgb)
         except (RuntimeError, ValueError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise command_error(err) from err
 
     @callback
     def _handle_coordinator_update(self) -> None:

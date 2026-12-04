@@ -1,4 +1,4 @@
-.venv/
+.venv*/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -11,3 +11,4 @@ captures/*.jsonl
 captures/*.log
 captures/*.zip
 
+.coverage*

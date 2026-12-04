@@ -1,0 +1,161 @@
+# Self-assessment against the Home Assistant Integration Quality Scale.
+# https://www.home-assistant.io/docs/quality_scale/
+# This is a custom integration, so Home Assistant doesn't grade it and manifest.json has no
+# quality_scale key. Plan and reasoning: docs/quality-scale-plan.md.
+rules:
+  # Bronze
+  action-setup:
+    status: done
+    comment: >-
+      async_setup registers the nine entity actions once, from light.async_setup_services,
+      so they exist even while no entry is loaded.
+  appropriate-polling: done
+  brands: done
+  common-modules:
+    status: done
+    comment: >-
+      entity.py holds SurplifeEntity (has_entity_name, the full DeviceInfo, unique ID
+      prefix); coordinator.py holds the coordinator.
+  config-flow-test-coverage:
+    status: done
+    comment: >-
+      tests_ha/test_config_flow.py covers user, manual, bluetooth, reconfigure and options,
+      every abort and every error, each recovering to the next step.
+  config-flow: done
+  dependency-transparency: done
+  docs-actions: done
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions:
+    status: done
+    comment: README "Removing the integration".
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data:
+    status: done
+    comment: Typed as SurplifeConfigEntry = ConfigEntry[SurplifeRuntimeData].
+  test-before-configure:
+    status: done
+    comment: Discovered, picked and typed lights are all connected to before the entry is created.
+  test-before-setup:
+    status: done
+    comment: >-
+      async_setup_entry raises ConfigEntryNotReady while no connectable route reaches the
+      light, and raises a repair issue saying why.
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions:
+    status: done
+    comment: >-
+      Bad input and requests the light can't do raise ServiceValidationError; device and
+      Bluetooth failures raise HomeAssistantError (errors.py).
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters:
+    status: done
+    comment: README Setup has a table of the fields.
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates:
+    status: done
+    comment: >-
+      1 on light, number and media_player (one BLE link per light); 0 on image and event,
+      which only read coordinator data.
+  reauthentication-flow:
+    status: exempt
+    comment: >-
+      "If the integration doesn't require any form of authentication, this rule doesn't
+      apply." The lights are local Bluetooth devices with no account, password or key.
+  test-coverage:
+    status: done
+    comment: >-
+      Both suites together cover every module at 95% or more (98.6% overall);
+      scripts/check_coverage.py enforces it per module in CI.
+
+  # Gold
+  devices: done
+  diagnostics:
+    status: done
+    comment: async_redact_data removes the address, title and unique ID; a test checks it.
+  discovery-update-info:
+    status: done
+    comment: >-
+      A new advertisement for a configured light hands the BLEDevice to its coordinator,
+      or reloads an entry waiting in setup retry, before aborting already_configured.
+  discovery: done
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  docs-conditions:
+    status: done
+    comment: README "Automation triggers and conditions" (device_condition.py effect_is).
+  docs-triggers:
+    status: done
+    comment: >-
+      README "Automation triggers and conditions": device_trigger.py offers effect_changed
+      and the external_turned_on/off/changed triggers, plus the External change event.
+  dynamic-devices:
+    status: done
+    comment: >-
+      Segment lights are added once the lamp reports its segments, and the curtain's
+      entities once its codec resolves, without a reload.
+  entity-category:
+    status: done
+    comment: Animation speed is CONFIG; Screen preview is DIAGNOSTIC.
+  entity-device-class:
+    status: done
+    comment: >-
+      No device class fits any entity. Light and image have none. Animation speed is a
+      unitless 1-100 setting, which no NumberDeviceClass describes. The Screen is an LED
+      curtain, not a tv, speaker or receiver. External change is a state report, not a
+      button press, doorbell or motion (the EventDeviceClass values).
+  entity-disabled-by-default:
+    status: done
+    comment: >-
+      Segment lights start disabled on new lights: effects and scenes don't need them.
+      Existing registry entries keep their setting.
+  entity-translations: done
+  exception-translations:
+    status: done
+    comment: Every raise has a translation key; a scaffold test checks each is in strings.json.
+  icon-translations: done
+  reconfiguration-flow:
+    status: done
+    comment: >-
+      Rename, or move the entities of a replaced lamp to its new address, keeping entity IDs
+      and history.
+  repair-issues:
+    status: done
+    comment: >-
+      No connectable scanner, no connectable route, out of connection slots and unknown
+      product. Each clears itself once the cause goes away.
+  stale-devices:
+    status: done
+    comment: >-
+      async_remove_config_entry_device lets the user remove any device of the entry except
+      the light's current one.
+
+  # Platinum
+  async-dependency:
+    status: done
+    comment: >-
+      The protocol library (core/, bundled) is asyncio-based on bleak and
+      bleak-retry-connector.
+  inject-websession:
+    status: done
+    comment: >-
+      The library makes no HTTP calls. The one HTTP fetch (an animation from a URL) uses
+      Home Assistant's shared session from async_get_clientsession.
+  strict-typing:
+    status: done
+    comment: >-
+      mypy --strict (with warn_unreachable) passes over custom_components/surplife_ble, which
+      bundles its protocol library in core/, so no separate py.typed package is needed.
+      pyproject.toml holds the config and CI runs it.

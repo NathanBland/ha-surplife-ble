@@ -48,10 +48,12 @@
   - [Saved effects](#saved-effects)
   - [Curtain lights](#curtain-lights)
 - [Examples](#examples)
+- [Automation triggers and conditions](#automation-triggers-and-conditions)
 - [Actions reference](#actions-reference)
 - [Options](#options)
 - [Known limitations](#known-limitations)
 - [Troubleshooting](#troubleshooting)
+- [Removing the integration](#removing-the-integration)
 - [Contributing and development](#contributing-and-development)
 
 ## Supported lights
@@ -70,7 +72,7 @@ Reports about other models are very welcome in the
 
 ## Installation
 
-**You need:** Home Assistant 2025.3 or later, and Bluetooth that Home Assistant can use: a
+**You need:** Home Assistant 2025.10 or later, and Bluetooth that Home Assistant can use: a
 built-in or USB adapter, or an
 [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) near the light.
 
@@ -99,13 +101,22 @@ built-in or USB adapter, or an
    Connect) shows it; the light advertises as `IOTBT` plus a short code, for example
    `IOTBT144`.
 
+| Field | What to enter |
+| --- | --- |
+| Device / Bluetooth address | Pick the light from the list, or type its address: a MAC such as `08:65:F0:A1:39:10` (any case) or, on macOS, the UUID Bluetooth shows for it. |
+| Name | Optional. The device name in Home Assistant. Left empty, it is "Surplife BLE light". |
+
+To rename the light later, or to move its entities to a replacement lamp with a new address,
+use **⋮ → Reconfigure** on the integration entry. The entities keep their IDs and history.
+
 The discovery card names the product when the light's advertisement includes it, for example
 `IOTBT144: MIHEAL DX23012 floor lamp (product 170)`. The device page then shows the firmware
 version before Home Assistant has read the light's state.
 
-The light appears as one device with a light entity. Segment lamps get one extra light per
-segment after the first connection, and curtains get a Screen, a preview image and a speed
-control.
+The light appears as one device with a light entity and an **External change** event (see
+[Automation triggers and conditions](#automation-triggers-and-conditions)). Segment lamps get
+one extra light per segment after the first connection, and curtains get a Screen, a preview
+image and a speed control.
 
 ## Using your light
 
@@ -122,6 +133,12 @@ the lamp in bands of color. Choose **off** to go back to a single color.
 "Segment 20" (bottom), with its own color picker. A segment's brightness scales its color,
 because the lamp has one brightness. Changes made together, for example from a scene, go out
 as one write. Turning every segment off turns the lamp off.
+
+Segment lights start **disabled** on lights added from version 0.4.0 on, so twenty extra
+entities don't fill the device page. Presets, animations, saved effects and scenes work
+without them. To use them, open the light's device page, click **+N entities not shown**
+(or go to **Settings → Devices & services → Entities**), select the segments and enable
+them. Lights set up with an earlier version keep their segment lights as they were.
 
 **Animations.** The Effect list has 28 built-in animations. They run in rainbow colors at
 speed 50. Use the [`set_animation`](#actions-reference) action to choose your own colors, speed,
@@ -398,6 +415,49 @@ data:
   media_content_type: image/gif
 ```
 
+## Automation triggers and conditions
+
+The light's device page offers these under **Automations → Add**, alongside Home Assistant's
+own light triggers.
+
+| Type | Name | Fires or holds when |
+| --- | --- | --- |
+| Trigger | Turned on at the light, by a remote or by the app | The light reports it was switched on and Home Assistant didn't send the command. |
+| Trigger | Turned off at the light, by a remote or by the app | The same, switched off. |
+| Trigger | Changed at the light, by a remote or by the app | Any other change Home Assistant didn't make: color, brightness, effect. |
+| Trigger | Effect changed | The light's effect changes, optionally to a chosen one. |
+| Condition | Shows an effect | The light currently shows the chosen effect. |
+
+The "at the light" triggers come from state the light reports on its own while Home
+Assistant is connected. While disconnected, the idle poll (every 5 minutes by default, see
+[Options](#options)) catches the light being switched on or off, but not other changes. The
+**External change** event entity records the same changes, so they show in the logbook and
+can be used as an entity trigger.
+
+Home Assistant already covers the rest; this integration doesn't duplicate it:
+
+- **Light on, off or brightness:** the light's own device triggers (*turned on*, *turned
+  off*, *brightness changed*) and conditions (*is on*, *is off*), or a state trigger.
+- **A curtain animation playing or stopped:** the Screen media player's device triggers and
+  conditions (*playing*, *idle*, *off*).
+- **Animation speed:** a numeric state trigger on the Animation speed number.
+
+```yaml
+automation:
+  - alias: "Lamp switched on by the remote: dim the room lights"
+    triggers:
+      - trigger: device
+        domain: surplife_ble
+        device_id: YOUR_DEVICE_ID
+        type: external_turned_on
+    actions:
+      - action: light.turn_on
+        target:
+          area_id: living_room
+        data:
+          brightness_pct: 30
+```
+
 ## Actions reference
 
 All actions target a Surplife BLE light entity. Developer tools → Actions shows every field
@@ -469,6 +529,23 @@ Bluetooth proxy closer or set the delay to `0`.
 </details>
 
 <details>
+<summary>A repair issue appeared</summary>
+
+The integration raises these under **Settings → Repairs**. Each clears itself once the cause
+is gone.
+
+- **No connectable Bluetooth adapter or proxy:** Home Assistant only has passive scanners.
+  Add an adapter or an ESPHome Bluetooth proxy with active connections.
+- **The light is only heard by a passive scanner:** move a connectable proxy in range of the
+  light.
+- **Out of Bluetooth connection slots:** the proxy is holding its maximum number of
+  connections. Free one, or add another proxy.
+- **Unknown product:** the light advertises a product ID this version doesn't know. It may
+  work as a basic light; please [report it](#reporting-a-problem) with diagnostics.
+
+</details>
+
+<details>
 <summary>The color is wrong after a restart</summary>
 
 The integration reads the light's state on start-up. If the light is out of reach, the state
@@ -491,6 +568,15 @@ Please open an [issue](https://github.com/NathanBland/ha-surplife-ble/issues) wi
      logs:
        custom_components.surplife_ble: debug
    ```
+
+## Removing the integration
+
+1. Go to **Settings → Devices & services → Surplife BLE**.
+2. On each light's entry, click **⋮ → Delete**. Its saved effects and repair issues are
+   removed with it. The light itself keeps its last state.
+3. To remove the integration's files, open **HACS**, find **Surplife BLE**, click **⋮ →
+   Remove**, then restart Home Assistant. For a manual install, delete
+   `custom_components/surplife_ble`.
 
 ## Contributing and development
 

@@ -1,0 +1,58 @@
+{
+  "entity": {
+    "event": {
+      "external_change": {
+        "default": "mdi:gesture-tap-button"
+      }
+    },
+    "image": {
+      "screen_preview": {
+        "default": "mdi:image-frame"
+      }
+    },
+    "light": {
+      "segment": {
+        "default": "mdi:led-strip-variant"
+      }
+    },
+    "media_player": {
+      "screen": {
+        "default": "mdi:television-ambient-light"
+      }
+    },
+    "number": {
+      "animation_speed": {
+        "default": "mdi:speedometer"
+      }
+    }
+  },
+  "services": {
+    "delete_effect": {
+      "service": "mdi:delete"
+    },
+    "play_animation": {
+      "service": "mdi:play"
+    },
+    "play_effect": {
+      "service": "mdi:play-circle"
+    },
+    "play_playlist": {
+      "service": "mdi:playlist-play"
+    },
+    "save_effect": {
+      "service": "mdi:content-save"
+    },
+    "set_animation": {
+      "service": "mdi:animation-play"
+    },
+    "set_pixels": {
+      "service": "mdi:dots-grid"
+    },
+    "set_segments": {
+      "service": "mdi:led-strip-variant"
+    },
+    "upload_animation": {
+      "service": "mdi:upload"
+    }
+  }
+}

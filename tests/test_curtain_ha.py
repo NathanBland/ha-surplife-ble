@@ -213,6 +213,8 @@ async def test_light_setup_registers_the_services(ha: SimpleNamespace) -> None:
     added: list[Any] = []
     await ha.light.async_setup_entry(FakeHass(), entry, added.extend)
     assert len(added) == 1
+    assert ha.platform.services == {}
+    ha.light.async_setup_services(FakeHass())
     services = ha.platform.services
     assert services["upload_animation"] == (
         ha.light.UPLOAD_ANIMATION_SCHEMA,
@@ -598,7 +600,7 @@ async def test_screen_features(ha: SimpleNamespace) -> None:
         flags.PLAY_MEDIA | flags.PLAY | flags.PAUSE | flags.STOP
         | flags.TURN_ON | flags.TURN_OFF | flags.BROWSE_MEDIA
     )  # fmt: skip
-    assert screen._attr_name == "Screen"
+    assert screen._attr_translation_key == "screen"
 
 
 @pytest.mark.asyncio
@@ -773,7 +775,8 @@ async def test_preview_updates_after_each_upload(ha: SimpleNamespace, tmp_path: 
 async def test_speed_number_definition(ha: SimpleNamespace) -> None:
     coordinator, _ = await make_curtain(ha)
     number = ha.number.SurplifeAnimationSpeed(coordinator)
-    assert number._attr_name == "Animation speed"
+    assert number._attr_translation_key == "animation_speed"
+    assert number._attr_entity_category == "config"
     assert (number._attr_native_min_value, number._attr_native_max_value) == (1, 100)
     assert number._attr_native_step == 1
     assert number._attr_mode == ha.NumberMode.SLIDER
@@ -1307,3 +1310,18 @@ async def test_options_flow_rejects_an_invalid_controller_side(ha: SimpleNamespa
     result = await flow.async_step_init({"controller_side": "front"})
     assert result["type"] == "form"
     assert result["errors"] == {"base": "invalid_orientation"}
+
+
+@pytest.mark.asyncio
+async def test_animation_speed_failures_become_home_assistant_errors(
+    ha: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    coordinator, _ = await make_curtain(ha)
+    speed = ha.number.SurplifeAnimationSpeed(coordinator)
+
+    async def _fail(**_kwargs: Any) -> None:
+        raise TimeoutError("no answer")
+
+    monkeypatch.setattr(coordinator, "async_play_animation", _fail)
+    with pytest.raises(HomeAssistantError):
+        await speed.async_set_native_value(40)

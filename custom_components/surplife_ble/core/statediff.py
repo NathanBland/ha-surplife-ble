@@ -267,6 +267,18 @@ class BatchAnalysis:
         return [s.offset for s in self.field_summaries if not s.is_static]
 
 
+def _ea81_from_notification(notification_hex: str | None) -> str | None:
+    """A decoded 27-byte EA 81 frame inside a notification, not raw wrapped transport."""
+    if not notification_hex:
+        return None
+    for candidate, _description in candidate_payloads(bytes.fromhex(notification_hex)):
+        if len(candidate) == 27 and candidate[:2] == b"\xea\x81":
+            classified = classify_packet(candidate)
+            if classified and classified[0].frame_family == "extended-ea81":
+                return candidate.hex()
+    return None
+
+
 def extract_all_states_from_capture(path: str | Path) -> list[bytes]:
     """Extract all EA 81 states from a JSONL capture file.
 
@@ -289,17 +301,7 @@ def extract_all_states_from_capture(path: str | Path) -> list[bytes]:
             elif record.get("direction") in ("state", "transition") and record.get("state_hex"):
                 hex_str = record["state_hex"]
             elif record.get("direction") == "rx" and record.get("note") == "notification":
-                # Fall back to classifying notification payloads, but only
-                # accept decoded 27-byte EA 81 frames (not raw wrapped transport).
-                notification_hex = record.get("payload_hex")
-                if notification_hex:
-                    packet = bytes.fromhex(notification_hex)
-                    for candidate, _description in candidate_payloads(packet):
-                        if len(candidate) == 27 and candidate[:2] == b"\xea\x81":
-                            classified = classify_packet(candidate)
-                            if classified and classified[0].frame_family == "extended-ea81":
-                                hex_str = candidate.hex()
-                                break
+                hex_str = _ea81_from_notification(record.get("payload_hex"))
 
             if hex_str and hex_str not in seen:
                 states.append(bytes.fromhex(hex_str))
@@ -616,8 +618,8 @@ def generate_recommendations(analysis: BatchAnalysis) -> list[Recommendation]:
     )
 
     # --- SKIP: not useful for state mapping ---
-    for mode, desc in [("schedule", "timers"), ("playlist", "effect sequences"),
-                       ("settings", "device settings"), ("power", "already captured")]:
+    for mode, desc in (("schedule", "timers"), ("playlist", "effect sequences"),
+                       ("settings", "device settings"), ("power", "already captured")):
         recs.append(
             Recommendation(
                 priority=PRIORITY_SKIP,

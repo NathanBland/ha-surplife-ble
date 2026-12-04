@@ -1,7 +1,8 @@
 {
   "config": {
     "abort": {
-      "already_configured": "This device is already configured."
+      "already_configured": "This device is already configured.",
+      "reconfigure_successful": "The light was updated."
     },
     "error": {
       "cannot_connect": "Failed to connect to the device.",
@@ -23,6 +24,18 @@
         "data": {
           "address": "Bluetooth address",
           "name": "Name"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure the light",
+        "description": "Change the name, or enter the Bluetooth address of a lamp that replaced this one. Its entities keep their IDs and history.",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Name"
+        },
+        "data_description": {
+          "address": "The new lamp's Bluetooth address. It must not belong to another configured light.",
+          "name": "The device name shown in Home Assistant."
         }
       }
     }
@@ -280,9 +293,38 @@
     }
   },
   "entity": {
+    "event": {
+      "external_change": {
+        "name": "External change",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "turned_on": "Turned on",
+              "turned_off": "Turned off",
+              "changed": "Changed"
+            }
+          }
+        }
+      }
+    },
+    "image": {
+      "screen_preview": {
+        "name": "Screen preview"
+      }
+    },
     "light": {
       "segment": {
         "name": "Segment {number}"
+      }
+    },
+    "media_player": {
+      "screen": {
+        "name": "Screen"
+      }
+    },
+    "number": {
+      "animation_speed": {
+        "name": "Animation speed"
       }
     }
   },
@@ -305,6 +347,91 @@
         "stars_wink_breathe": "Stars wink: breathe",
         "accumulate": "Accumulate"
       }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "The light didn't carry out the command: {error}"
+    },
+    "curtain_only_options": {
+      "message": "The source and the upload options are only for curtain lights."
+    },
+    "invalid_media": {
+      "message": "Can't use this picture: {error}"
+    },
+    "invalid_request": {
+      "message": "The light can't do that: {error}"
+    },
+    "no_animations": {
+      "message": "This light doesn't support animations."
+    },
+    "no_library": {
+      "message": "Saved effects need a segment lamp or a curtain that is connected and identified."
+    },
+    "no_picture_to_save": {
+      "message": "Nothing to save. Give a source picture, or upload one with the upload animation action first."
+    },
+    "no_pixels": {
+      "message": "This light doesn't support pixel drawings."
+    },
+    "no_playlists": {
+      "message": "This light doesn't support playlists."
+    },
+    "no_saved_effect": {
+      "message": "This light has no saved effect called {name}."
+    },
+    "no_segments": {
+      "message": "This light doesn't support a color per segment."
+    },
+    "not_a_curtain": {
+      "message": "This light isn't a curtain, or it isn't connected yet."
+    },
+    "not_a_playlist_step": {
+      "message": "{effect} can't be a playlist step. Use a scene, a built-in animation or a saved animation."
+    },
+    "not_reachable": {
+      "message": "No connectable Bluetooth adapter or proxy can reach the light at {address} yet."
+    },
+    "nothing_to_save": {
+      "message": "Nothing to save. Start an animation, preset or colors from Home Assistant first, because the lamp can't report effects set in the app."
+    },
+    "unknown_effect": {
+      "message": "This light has no effect called {effect}."
+    },
+    "unsupported_media_type": {
+      "message": "Media type {media_type} isn't supported. Use an image type or a URL."
+    }
+  },
+  "issues": {
+    "no_connectable_scanner": {
+      "title": "No Bluetooth adapter can connect to {name}",
+      "description": "Home Assistant has no Bluetooth adapter or proxy that can make connections, so it can't control {name}. Add a local adapter, or an ESPHome Bluetooth proxy with active connections turned on. The light is set up again by itself once one is available."
+    },
+    "no_connectable_route": {
+      "title": "{name} is only heard by passive scanners",
+      "description": "Home Assistant hears {name}, but only through scanners that can't connect, such as a passive Bluetooth proxy. Turn on active connections for a proxy near the light, or move a connectable adapter closer. The light is set up again by itself once a connectable adapter hears it."
+    },
+    "out_of_connection_slots": {
+      "title": "No free Bluetooth connection for {name}",
+      "description": "Every Bluetooth adapter and proxy that can reach {name} is using all of its connection slots. Free one by turning on on-demand connections for this or other Bluetooth devices, or add another proxy near the light. This message goes away after the next successful connection."
+    },
+    "unsupported_product": {
+      "title": "{name} is an unknown Surplife product",
+      "description": "{name} reports product ID {product_id} (version {version}), which the Surplife app's product list doesn't have. It may work only partly. Please open an issue with the light's diagnostics so it can be added."
+    }
+  },
+  "device_automation": {
+    "condition_type": {
+      "effect_is": "{entity_name} shows an effect"
+    },
+    "trigger_type": {
+      "effect_changed": "{entity_name} effect changed",
+      "external_turned_on": "Turned on at the light, by a remote or by the app",
+      "external_turned_off": "Turned off at the light, by a remote or by the app",
+      "external_changed": "Changed at the light, by a remote or by the app"
+    },
+    "extra_fields": {
+      "effect": "Effect"
     }
   }
 }

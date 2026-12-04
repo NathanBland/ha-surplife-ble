@@ -4,7 +4,15 @@ from datetime import timedelta
 
 DOMAIN = "surplife_ble"
 # The media_player, image and number platforms add entities only for curtains.
-PLATFORMS = ["light", "media_player", "image", "number"]
+PLATFORMS = ["event", "image", "light", "media_player", "number"]
+
+# Fired on the bus when a light changes without Home Assistant asking: its
+# button, a remote or the Surplife app. Data: device_id and type (EXTERNAL_TYPES).
+EVENT_EXTERNAL_CHANGE = f"{DOMAIN}_external_change"
+EXTERNAL_TURNED_ON = "turned_on"
+EXTERNAL_TURNED_OFF = "turned_off"
+EXTERNAL_CHANGED = "changed"
+EXTERNAL_TYPES = (EXTERNAL_TURNED_ON, EXTERNAL_TURNED_OFF, EXTERNAL_CHANGED)
 UPDATE_INTERVAL = timedelta(seconds=15)
 
 CONF_DISCONNECT_DELAY = "disconnect_delay"

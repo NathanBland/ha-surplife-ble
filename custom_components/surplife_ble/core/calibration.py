@@ -68,7 +68,7 @@ class ColorCalibration:
 
     def _channel(self, value: int, gain: float) -> int:
         scaled = ((max(0, min(255, value)) / 255) ** self.gamma) * gain
-        return max(0, min(255, round(255 * min(1.0, scaled))))
+        return int(max(0, min(255, round(255 * min(1.0, scaled)))))
 
     def with_changes(self, **changes: float) -> ColorCalibration:
         """Return a copy with some fields replaced. Raises CalibrationError if invalid."""
