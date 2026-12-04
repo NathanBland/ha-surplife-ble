@@ -53,6 +53,8 @@ class EffectLibrary:
         # stale; ``play_effect`` with ``force_upload`` writes the flash again.
         self.flash_digest: str | None = None
         self.flash_entry_id: str | None = None
+        self.is_curtain: bool = False
+        self.product_id: int | None = None
 
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
@@ -67,6 +69,9 @@ class EffectLibrary:
         self.flash_digest = digest if isinstance(digest, str) else None
         entry_id = data.get("flash_entry_id")
         self.flash_entry_id = entry_id if entry_id in self._entries else None
+        self.is_curtain = bool(data.get("is_curtain", False))
+        product_id = data.get("product_id")
+        self.product_id = product_id if isinstance(product_id, int) else None
 
     async def _async_save(self) -> None:
         await self._store.async_save(
@@ -74,6 +79,8 @@ class EffectLibrary:
                 "entries": [entry.to_dict() for entry in self._entries.values()],
                 "flash_digest": self.flash_digest,
                 "flash_entry_id": self.flash_entry_id,
+                "is_curtain": self.is_curtain,
+                "product_id": self.product_id,
             }
         )
 
@@ -152,6 +159,15 @@ class EffectLibrary:
         if (digest, entry_id) != (self.flash_digest, self.flash_entry_id):
             self.flash_digest = digest
             self.flash_entry_id = entry_id
+            await self._async_save()
+
+    async def async_set_device_info(
+        self, *, is_curtain: bool, product_id: int | None
+    ) -> None:
+        """Persist whether this device is a curtain so entities load before first BLE poll."""
+        if (is_curtain, product_id) != (self.is_curtain, self.product_id):
+            self.is_curtain = is_curtain
+            self.product_id = product_id
             await self._async_save()
 
     def _write_file(self, file_name: str, data: bytes) -> None:

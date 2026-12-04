@@ -330,8 +330,20 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             self.path = path
 
     session = FakeSession()
-    media = SimpleNamespace(resolved={}, browse_calls=[], resolve_calls=[])
+    media = SimpleNamespace(
+        resolved={},
+        browse_calls=[],
+        resolve_calls=[],
+        process_url_calls=[],
+        process_url=None,
+    )
     issues: dict[str, dict[str, Any]] = {}
+
+    def async_process_play_media_url(hass: Any, url: str, *_args: Any, **_kwargs: Any) -> str:
+        media.process_url_calls.append(url)
+        if media.process_url is not None:
+            return str(media.process_url(hass, url))
+        return url
 
     def is_media_source_id(media_id: str) -> bool:
         return media_id.startswith("media-source://")
@@ -385,6 +397,11 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             MediaPlayerEntity=MediaPlayerEntity,
             MediaPlayerEntityFeature=MediaPlayerEntityFeature,
             MediaPlayerState=MediaPlayerState,
+            async_process_play_media_url=async_process_play_media_url,
+        ),
+        "homeassistant.components.media_player.browse_media": _module(
+            "homeassistant.components.media_player.browse_media",
+            async_process_play_media_url=async_process_play_media_url,
         ),
         "homeassistant.components.media_source": _module(
             "homeassistant.components.media_source",

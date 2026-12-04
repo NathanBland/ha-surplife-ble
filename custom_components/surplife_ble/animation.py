@@ -15,13 +15,14 @@ from urllib.parse import urlparse
 
 from aiohttp import ClientTimeout
 from homeassistant.components import media_source
+from homeassistant.components.media_player import async_process_play_media_url
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import get_url
 
 from .const import DOMAIN
 from .core import curtain_c2
-from .core.library import FrameOptions, LibraryEntry, LibraryError
+from .core.library import FrameOptions, LibraryEntry, LibraryError, upload_digest
 from .errors import command_error
 
 if TYPE_CHECKING:
@@ -71,6 +72,8 @@ def decode_animation(
     max_frames: int = curtain_c2.MAX_UPLOAD_FRAMES,
     controller_side: str = "left",
     flip: bool = False,
+    width: int = curtain_c2.GRID,
+    height: int = curtain_c2.GRID,
 ) -> DecodedAnimation:
     """Decode image bytes into curtain frames and a preview. Blocking: run in an executor.
 
@@ -89,6 +92,8 @@ def decode_animation(
             controller_side=controller_side,
             flip=flip,
             count_all=False,
+            width=width,
+            height=height,
         )
         if loaded.total > max_frames:
             raise AnimationError(
@@ -98,8 +103,14 @@ def decode_animation(
             )
         preview = curtain_c2.render_preview_png(
             curtain_c2.frame_to_image(
-                loaded.frames[0], controller_side=controller_side, flip=flip
-            )
+                loaded.frames[0],
+                controller_side=controller_side,
+                flip=flip,
+                width=width,
+                height=height,
+            ),
+            width=width,
+            height=height,
         )
     except AnimationError:
         raise
@@ -204,12 +215,27 @@ async def async_resolve_media(
             return AnimationSource(source.data, name)
         url = play.url
         if url.startswith("/"):
-            url = get_url(hass, allow_external=False) + url
+            url = async_process_play_media_url(hass, url)
+            if url.startswith("/"):
+                url = get_url(hass, allow_external=False) + url
         source = await _async_read_url(hass, url)
         return AnimationSource(source.data, name)
     if media_id.startswith(("http://", "https://")):
         return await _async_read_url(hass, media_id)
     return await _async_read_path(hass, media_id)
+
+
+def _grid_size(coordinator: SurplifeCoordinator) -> tuple[int, int]:
+    """Return the curtain matrix dimensions, falling back to 20x20 for partial mocks."""
+    grid = getattr(coordinator, "curtain_grid_size", None)
+    if (
+        isinstance(grid, tuple)
+        and len(grid) == 2
+        and isinstance(grid[0], int)
+        and isinstance(grid[1], int)
+    ):
+        return (grid[0], grid[1])
+    return (curtain_c2.GRID, curtain_c2.GRID)
 
 
 async def async_upload(
@@ -237,6 +263,7 @@ async def async_upload(
         raise AnimationError(
             "this device is not a curtain light, or it is not connected yet"
         )
+    width, height = _grid_size(coordinator)
     decoded = await hass.async_add_executor_job(
         partial(
             decode_animation,
@@ -245,6 +272,8 @@ async def async_upload(
             max_frames=max_frames,
             controller_side=controller_side or coordinator.controller_side,
             flip=coordinator.flip if flip is None else flip,
+            width=width,
+            height=height,
         )
     )
     try:
@@ -315,6 +344,7 @@ async def async_play_saved(
         data = await library.async_read_source(entry)
     except LibraryError as err:
         raise AnimationError(str(err)) from err
+    width, height = _grid_size(coordinator)
     decoded = await hass.async_add_executor_job(
         partial(
             decode_animation,
@@ -323,9 +353,16 @@ async def async_play_saved(
             max_frames=options.max_frames,
             controller_side=options.controller_side or coordinator.controller_side,
             flip=coordinator.flip if options.flip is None else options.flip,
+            width=width,
+            height=height,
         )
     )
-    digest = coordinator.upload_digest(decoded.frames)
+    steps: list[curtain_c2.UploadStep] | None = None
+    if callable(getattr(type(coordinator), "async_build_upload", None)):
+        steps = await coordinator.async_build_upload(decoded.frames)
+        digest = upload_digest(step.payload for step in steps)
+    else:
+        digest = coordinator.upload_digest(decoded.frames)
     upload = force_upload or digest != library.flash_digest
     try:
         if upload:
@@ -337,6 +374,7 @@ async def async_play_saved(
                 title=entry.name,
                 preview_png=decoded.preview_png,
                 entry_id=entry.id,
+                steps=steps,
             )
         else:
             await coordinator.async_play_animation(

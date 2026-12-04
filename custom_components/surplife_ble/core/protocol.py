@@ -35,6 +35,7 @@ IOTBT_POS_BRIGHTNESS = 13
 IOTBT_POS_WHITE_BRIGHTNESS = 15
 IOTBT_COLOR_MODE = 0x24
 IOTBT_WHITE_MODE = 0x25
+IOTBT_WHITE_SUB_MODE = 0x6F
 # Byte 7 is 0x25 for both white and animations. Byte 8 then holds the
 # sub-mode: 0x6F for white, or the running E1 01 animation model.
 IOTBT_POS_SUB_MODE = 8
@@ -295,7 +296,8 @@ def parse_state(packet: bytes) -> LightState | None:
                 and state[IOTBT_POS_SUB_MODE] in IOTBT_ANIMATION_MODELS
             )
             is_white_mode = (
-                state[IOTBT_POS_COLOR_WHITE_MODE] == IOTBT_WHITE_MODE and not animating
+                state[IOTBT_POS_COLOR_WHITE_MODE] == IOTBT_WHITE_MODE
+                and state[IOTBT_POS_SUB_MODE] == IOTBT_WHITE_SUB_MODE
             )
             white_percent = (
                 clamp(state[IOTBT_POS_WHITE_BRIGHTNESS], 0, 100) if is_white_mode else 0
