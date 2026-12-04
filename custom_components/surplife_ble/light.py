@@ -742,6 +742,9 @@ class SurplifeSegmentLight(SurplifeEntity, LightEntity):
     _attr_supported_color_modes = {ColorMode.RGB}
     _attr_color_mode = ColorMode.RGB
     _attr_translation_key = "segment"
+    # 20+ per lamp. Effects, scenes and actions address segments through the main
+    # light, so these are opt-in (only new registrations; existing ones are kept).
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, coordinator: SurplifeCoordinator, index: int) -> None:
         super().__init__(coordinator, f"-segment-{index + 1}")
