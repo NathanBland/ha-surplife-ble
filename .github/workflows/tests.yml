@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Lint and fake Home Assistant tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[test]" voluptuous
+      - run: ruff check custom_components src tests tests_ha
+      - run: pytest tests -q -p no:cacheprovider
+
+  home-assistant:
+    name: Home Assistant tests, typing and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: >-
+          pip install "pytest-homeassistant-custom-component==0.13.316"
+          bleak-retry-connector lz4 Pillow mypy==2.4.1
+      - run: mypy
+      # The suites can't share a process (the fake Home Assistant replaces real modules), so
+      # coverage is collected in two runs and combined. Every module must reach 95%.
+      - run: >-
+          pytest tests_ha -q -p no:cacheprovider
+          --cov=custom_components/surplife_ble --cov-report=
+      - run: >-
+          pytest tests -q -p no:cacheprovider
+          --cov=custom_components/surplife_ble --cov-append --cov-report=term-missing:skip-covered
+      - run: python scripts/check_coverage.py 95
