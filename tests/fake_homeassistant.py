@@ -19,6 +19,7 @@ _MODULES = (
     "coordinator",
     "entity",
     "errors",
+    "issues",
     "light",
     "media_player",
     "image",
@@ -145,6 +146,7 @@ class FakeHass:
 class FakeEntry:
     title = "Test curtain"
     data = {"address": "DEVICE"}
+    entry_id = "entry1"
 
     def __init__(self, options: dict[str, Any] | None = None) -> None:
         self.unload: list[Any] = []
@@ -324,6 +326,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     session = FakeSession()
     media = SimpleNamespace(resolved={}, browse_calls=[], resolve_calls=[])
+    issues: dict[str, dict[str, Any]] = {}
 
     def is_media_source_id(media_id: str) -> bool:
         return media_id.startswith("media-source://")
@@ -430,6 +433,14 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             DeviceInfo=dict,
         ),
         "homeassistant.helpers.entity_registry": _module("homeassistant.helpers.entity_registry"),
+        "homeassistant.helpers.issue_registry": _module(
+            "homeassistant.helpers.issue_registry",
+            IssueSeverity=SimpleNamespace(WARNING="warning"),
+            async_create_issue=lambda _hass, _domain, issue_id, **kwargs: issues.__setitem__(
+                issue_id, kwargs
+            ),
+            async_delete_issue=lambda _hass, _domain, issue_id: issues.pop(issue_id, None),
+        ),
         "homeassistant.helpers.entity_platform": _module(
             "homeassistant.helpers.entity_platform",
             AddConfigEntryEntitiesCallback=object,
@@ -468,6 +479,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     components.bluetooth = modules["homeassistant.components.bluetooth"]  # type: ignore[attr-defined]
     components.media_source = modules["homeassistant.components.media_source"]  # type: ignore[attr-defined]
     helpers.device_registry = modules["homeassistant.helpers.device_registry"]  # type: ignore[attr-defined]
+    helpers.issue_registry = modules["homeassistant.helpers.issue_registry"]  # type: ignore[attr-defined]
     helpers.entity_registry = modules["homeassistant.helpers.entity_registry"]  # type: ignore[attr-defined]
     helpers.entity_platform = modules["homeassistant.helpers.entity_platform"]  # type: ignore[attr-defined]
     helpers.service = modules["homeassistant.helpers.service"]  # type: ignore[attr-defined]
@@ -484,6 +496,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return SimpleNamespace(
         session=session,
         media=media,
+        raised_issues=issues,
         platform=modules_platform[0],
         PlayMedia=PlayMedia,
         ColorMode=ColorMode,

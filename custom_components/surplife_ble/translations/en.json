@@ -387,5 +387,23 @@
     "unsupported_media_type": {
       "message": "Media type {media_type} isn't supported. Use an image type or a URL."
     }
+  },
+  "issues": {
+    "no_connectable_scanner": {
+      "title": "No Bluetooth adapter can connect to {name}",
+      "description": "Home Assistant has no Bluetooth adapter or proxy that can make connections, so it can't control {name}. Add a local adapter, or an ESPHome Bluetooth proxy with active connections turned on. The light is set up again by itself once one is available."
+    },
+    "no_connectable_route": {
+      "title": "{name} is only heard by passive scanners",
+      "description": "Home Assistant hears {name}, but only through scanners that can't connect, such as a passive Bluetooth proxy. Turn on active connections for a proxy near the light, or move a connectable adapter closer. The light is set up again by itself once a connectable adapter hears it."
+    },
+    "out_of_connection_slots": {
+      "title": "No free Bluetooth connection for {name}",
+      "description": "Every Bluetooth adapter and proxy that can reach {name} is using all of its connection slots. Free one by turning on on-demand connections for this or other Bluetooth devices, or add another proxy near the light. This message goes away after the next successful connection."
+    },
+    "unsupported_product": {
+      "title": "{name} is an unknown Surplife product",
+      "description": "{name} reports product ID {product_id} (version {version}), which the Surplife app's product list doesn't have. It may work only partly. Please open an issue with the light's diagnostics so it can be added."
+    }
   }
 }

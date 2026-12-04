@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING, Any
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 from bleak.exc import BleakError
-from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
+from bleak_retry_connector import (
+    BleakClientWithServiceCache,
+    BleakOutOfConnectionSlotsError,
+    establish_connection,
+)
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
@@ -46,7 +50,9 @@ from .core.models import LightState, apply_assumed_rgb, rgb_state_matches
 from .core.moods import mood_named
 from .core.pixels import PixelCommand
 from .core.presets import preset_colors
+from .core.products import product_for
 from .core.protocol import IOTBT_PIXEL_POINTS
+from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
 
 if TYPE_CHECKING:
     from .library import EffectLibrary
@@ -148,6 +154,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._strip_profile_attempted = False
         self._next_probe_at: float | None = None
         self._connect_failed_at: float | None = None
+        # None until the first connection says whether a slots issue is open.
+        self._slots_issue: bool | None = None
         self._disconnect_timer: asyncio.TimerHandle | None = None
         self._disconnect_task: asyncio.Task[None] | None = None
         self._segment_target: list[tuple[int, int, int]] | None = None
@@ -319,10 +327,20 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Refresh the nearest-adapter BLEDevice from Home Assistant's cache."""
         self._ble_device = device
         self._advertisement = advertisement
-        if advertisement is not None and (
-            info := parse_service_data(advertisement.service_data, self.address)
+        if (
+            advertisement is not None
+            and (info := parse_service_data(advertisement.service_data, self.address))
+            and info != self.advert_info
         ):
             self.advert_info = info
+            async_set_issue(
+                self.hass,
+                self.config_entry,
+                UNSUPPORTED_PRODUCT,
+                product_for(info.product_id) is None,
+                product_id=f"0x{info.product_id:04X}",
+                version=info.version_label,
+            )
         if self.client:
             self.client.set_ble_device(device, advertisement)
         if not self._ble_visible:
@@ -388,13 +406,21 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
                     continue
                 if start_cooldown:
                     self._connect_failed_at = loop.time()
+                if isinstance(err, BleakOutOfConnectionSlotsError):
+                    self._set_slots_issue(True)
                 raise ConnectionFailed(
                     f"Could not connect to Bluetooth device {self.address} "
                     f"after {attempts} attempt(s): {message}"
                 ) from err
             self._connect_failed_at = None
+            self._set_slots_issue(False)
             return client
         raise AssertionError("unreachable")
+
+    def _set_slots_issue(self, active: bool) -> None:
+        if active != self._slots_issue:
+            self._slots_issue = active
+            async_set_issue(self.hass, self.config_entry, OUT_OF_CONNECTION_SLOTS, active)
 
     def _prepare_client(self) -> LightClient:
         """Point the client at Home Assistant's current best route to the device."""

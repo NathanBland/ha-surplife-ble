@@ -53,15 +53,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> 
         PLATFORMS,
     )
     from .coordinator import SurplifeCoordinator, SurplifeRuntimeData
+    from .issues import NO_CONNECTABLE_ROUTE, NO_CONNECTABLE_SCANNER, async_set_route_issue
     from .library import EffectLibrary
 
     address = entry.data[CONF_ADDRESS]
     if bluetooth.async_ble_device_from_address(hass, address.upper(), True) is None:
+        if not bluetooth.async_scanner_count(hass, connectable=True):
+            async_set_route_issue(hass, entry, NO_CONNECTABLE_SCANNER)
+        elif bluetooth.async_ble_device_from_address(hass, address.upper(), False) is not None:
+            async_set_route_issue(hass, entry, NO_CONNECTABLE_ROUTE)
+        else:
+            async_set_route_issue(hass, entry, None)
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN,
             translation_key="not_reachable",
             translation_placeholders={"address": address},
         )
+    async_set_route_issue(hass, entry, None)
     coordinator = SurplifeCoordinator(hass, entry)
     coordinator.library = EffectLibrary(hass, entry.entry_id)
     await coordinator.library.async_load()
@@ -139,7 +147,10 @@ async def async_remove_config_entry_device(
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SurplifeConfigEntry) -> None:
-    """Delete the saved effects and pictures of a removed light."""
+    """Delete the saved effects, pictures and repair issues of a removed light."""
+    from .issues import async_delete_issues
     from .library import async_remove_library
+
+    async_delete_issues(hass, entry)
 
     await async_remove_library(hass, entry.entry_id)
