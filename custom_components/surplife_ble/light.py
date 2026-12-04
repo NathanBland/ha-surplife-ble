@@ -13,14 +13,12 @@ from homeassistant.components.light import (
     ATTR_RGB_COLOR,
     ATTR_WHITE,
     EFFECT_OFF,
-    LightEntity,
-)
-from homeassistant.components.light.const import (
-    DOMAIN as LIGHT_DOMAIN,
-)
-from homeassistant.components.light.const import (
     ColorMode,
+    LightEntity,
     LightEntityFeature,
+)
+from homeassistant.components.light import (
+    DOMAIN as LIGHT_DOMAIN,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv

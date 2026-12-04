@@ -57,3 +57,9 @@ python_version = "3.13"
 strict = true
 files = ["custom_components/surplife_ble"]
 warn_unreachable = true
+
+[[tool.mypy.overrides]]
+# Home Assistant's component packages re-export their const names; integrations are
+# expected to import from the component root (pylint hass-component-root-import).
+module = ["homeassistant.*"]
+implicit_reexport = true
