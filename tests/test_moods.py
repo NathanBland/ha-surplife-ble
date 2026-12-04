@@ -132,3 +132,8 @@ async def test_moods_can_be_saved_but_not_shadowed(ha: SimpleNamespace, tmp_path
     fake.writes.clear()
     await light.async_turn_on(effect="My dream")
     assert sent_e1(fake, 0x01)[10:] == original[10:]
+
+
+def test_an_unknown_mood_is_a_value_error() -> None:
+    with pytest.raises(ValueError, match="unknown mood"):
+        mood_named("Not a mood")

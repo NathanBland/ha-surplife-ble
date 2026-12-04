@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -78,3 +80,39 @@ async def test_diagnostics_leave_out_the_address_and_name(
     assert data["entry"]["address"] == "**REDACTED**"
     assert data["connected"] in (True, False)
     assert data["state"]["power"] is not None
+
+
+async def test_bluetooth_callbacks_and_option_updates_reach_the_coordinator(
+    hass: HomeAssistant, entry: MockConfigEntry, ble_route: dict, lamp: object
+) -> None:
+    callbacks: dict[str, Any] = {}
+
+    def _register(_hass: Any, callback: Any, *_args: Any) -> Any:
+        callbacks["advert"] = callback
+        return lambda: None
+
+    def _track(_hass: Any, callback: Any, *_args: Any, **_kwargs: Any) -> Any:
+        callbacks["gone"] = callback
+        return lambda: None
+
+    with (
+        patch("homeassistant.components.bluetooth.async_register_callback", _register),
+        patch("homeassistant.components.bluetooth.async_track_unavailable", _track),
+    ):
+        await setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+
+    with patch.object(coordinator, "async_set_ble_device") as set_device:
+        info = SimpleNamespace(device=object(), advertisement=object())
+        callbacks["advert"](info, None)
+    set_device.assert_called_once_with(info.device, info.advertisement)
+
+    callbacks["gone"](None)
+    assert coordinator._ble_visible is False
+
+    hass.config_entries.async_update_entry(
+        entry, options={"disconnect_delay": 0, "idle_poll_interval": 7}
+    )
+    await hass.async_block_till_done()
+    assert coordinator._disconnect_delay == 0
+    assert coordinator._idle_poll_minutes == 7

@@ -1310,3 +1310,18 @@ async def test_options_flow_rejects_an_invalid_controller_side(ha: SimpleNamespa
     result = await flow.async_step_init({"controller_side": "front"})
     assert result["type"] == "form"
     assert result["errors"] == {"base": "invalid_orientation"}
+
+
+@pytest.mark.asyncio
+async def test_animation_speed_failures_become_home_assistant_errors(
+    ha: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    coordinator, _ = await make_curtain(ha)
+    speed = ha.number.SurplifeAnimationSpeed(coordinator)
+
+    async def _fail(**_kwargs: Any) -> None:
+        raise TimeoutError("no answer")
+
+    monkeypatch.setattr(coordinator, "async_play_animation", _fail)
+    with pytest.raises(HomeAssistantError):
+        await speed.async_set_native_value(40)

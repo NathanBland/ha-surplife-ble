@@ -8,13 +8,16 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.surplife_ble.core import hci
 from custom_components.surplife_ble.core.hci import (
+    ATT_HANDLE_VALUE_INDICATION,
     ATT_HANDLE_VALUE_NOTIFICATION,
     ATT_WRITE_COMMAND,
     ATT_WRITE_REQUEST,
     BTSNOOP_EPOCH,
     BTSNOOP_UNIX_EPOCH_DELTA_US,
     AttRecord,
+    BtsnoopRecord,
     att_to_traffic_records,
     build_handle_to_uuid,
     extract_att_records,
@@ -368,3 +371,54 @@ def test_end_to_end_snoop_to_traffic_records(tmp_path: Path) -> None:
     assert traffic[1].direction == "rx"
     assert traffic[1].characteristic == "0000ff02-0000-1000-8000-00805f9b34fb"
     assert traffic[1].payload_hex == "ea810100aa0923"
+
+
+def test_parse_btsnoop_rejects_bad_versions_and_truncation(tmp_path: Path) -> None:
+    path = tmp_path / "snoop.log"
+    path.write_bytes(BTSNOOP_MAGIC + struct.pack(">II", 2, 1002))
+    with pytest.raises(ValueError, match="unsupported btsnoop version"):
+        list(parse_btsnoop(path))
+
+    path.write_bytes(_btsnoop_header() + b"\x00" * 10)
+    with pytest.raises(ValueError, match="truncated btsnoop record header"):
+        list(parse_btsnoop(path))
+
+    record = _btsnoop_record(b"\x02\x01\x02", direction=0, timestamp_us=0)
+    path.write_bytes(_btsnoop_header() + record[:-1])
+    with pytest.raises(ValueError, match="unexpected end of btsnoop stream"):
+        list(parse_btsnoop(path))
+
+
+def test_extract_att_records_skips_what_isnt_an_att_write_or_notification() -> None:
+    write = _att_write_request(0x0010, b"\x01")
+    not_att = bytes((HCI_ACL,)) + struct.pack("<HHHH", 1, 4, 0, 0x0005)
+    packets = [
+        b"\x01\x02",  # too short, and not ACL
+        bytes((HCI_ACL,)) + struct.pack("<HH", 1, 2) + b"\x00\x00",  # no L2CAP header
+        not_att,  # another L2CAP channel
+        bytes((HCI_ACL,)) + struct.pack("<HHHH", 1, 4, 0, L2CAP_CID_ATT),  # empty ATT PDU
+        _acl_packet(1, b"\x0a\x10\x00"),  # a read request
+        _acl_packet(1, write[:2]),  # a write without its full handle
+        _acl_packet(1, bytes((ATT_HANDLE_VALUE_INDICATION,)) + struct.pack("<H", 0x0011) + b"\x02"),
+    ]
+    records = [BtsnoopRecord(BTSNOOP_UNIX_EPOCH_DELTA_US, 1, packet) for packet in packets]
+    (indication,) = extract_att_records(records)
+    assert indication.opcode == ATT_HANDLE_VALUE_INDICATION
+    traffic = att_to_traffic_records(
+        [indication, AttRecord("t", "tx", ATT_WRITE_COMMAND, 0x0012, b"\x03", 1)], device_id="d"
+    )
+    assert [record.note for record in traffic] == [
+        "ATT Indication (unknown handle)",
+        "ATT Write Command (unknown handle)",
+    ]
+    assert hci._opcode_note(0x0A) == "ATT opcode 0x0a"
+
+
+def test_load_gatt_profile_rejects_bad_files(tmp_path: Path) -> None:
+    path = tmp_path / "profile.json"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid JSON"):
+        load_gatt_profile(path)
+    path.write_text(json.dumps({"services": [{"uuid": "x"}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="malformed GATT profile"):
+        load_gatt_profile(path)

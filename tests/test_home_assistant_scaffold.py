@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).parents[1]
 INTEGRATION = ROOT / "custom_components" / "surplife_ble"
@@ -70,3 +73,11 @@ def test_icons_cover_every_action() -> None:
     icons = json.loads((INTEGRATION / "icons.json").read_text())
     services = json.loads((INTEGRATION / "strings.json").read_text())["services"]
     assert set(icons["services"]) == set(services)
+
+
+def test_the_package_imports_without_home_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The bundled library and its CLI import the package where Home Assistant isn't installed.
+    import custom_components.surplife_ble as package
+
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers", None)
+    assert package._config_schema() is None

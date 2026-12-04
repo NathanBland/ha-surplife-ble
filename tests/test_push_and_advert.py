@@ -98,3 +98,9 @@ async def test_advertisement_fills_in_the_firmware(ha: SimpleNamespace, tmp_path
     light._async_update_attrs()
     assert light._attr_device_info["sw_version"] == "BT.5F.00AA.0B"
     assert light._attr_device_info["model"].startswith("MIHEAL DX23012")
+
+
+def test_a_malformed_address_skips_the_mac_check() -> None:
+    # Not six parts, or not hexadecimal: there is no MAC to compare the payload with.
+    assert parse_service_data({UUID: LAMP_170}, "08:65:F0") is not None
+    assert parse_service_data({UUID: LAMP_170}, "ZZ:65:F0:A1:39:10") is not None
