@@ -45,7 +45,7 @@ resolved here, in tier order. Each rule lands as its own small commit with tests
 | action-exceptions | Raise `ServiceValidationError` for bad input: the light can't do that, an unknown effect, a missing saved effect, a bad file. Raise `HomeAssistantError` only for device and communication failures. |
 | docs-installation-parameters | Document the Address and Name fields in the README Setup section. |
 | parallel-updates | `PARALLEL_UPDATES = 1` on light, number and media_player, because every command goes over one BLE link. `PARALLEL_UPDATES = 0` on image, which is read-only and served by the coordinator. |
-| test-coverage | Combined suites at 95% or more per module, enforced in CI with `--cov-fail-under` and a per-module check. |
+| test-coverage | Done. Combined suites at 95% or more per module (98.6% overall), enforced in CI by `scripts/check_coverage.py 95`. |
 
 ## Gold
 
@@ -71,7 +71,7 @@ resolved here, in tier order. Each rule lands as its own small commit with tests
 |---|---|
 | async-dependency | Already done (bleak and bleak-retry-connector, asyncio throughout). |
 | inject-websession | Already done. The URL fetch in `animation.py` uses `async_get_clientsession(hass)`. A test asserts that the session comes from HA. |
-| strict-typing | Fix the 52 `mypy --strict` errors. Add a `[tool.mypy]` strict config for `custom_components/surplife_ble`. Add a mypy job in CI. |
+| strict-typing | Done. Fixed the 52 `mypy --strict` errors; `[tool.mypy]` in `pyproject.toml` is strict with `warn_unreachable`, plus an override allowing Home Assistant's implicit re-exports so imports come from the component root (pylint `hass-component-root-import`). CI runs mypy. |
 
 ## Exemptions that stay
 

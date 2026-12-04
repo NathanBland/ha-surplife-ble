@@ -70,8 +70,10 @@ rules:
       "If the integration doesn't require any form of authentication, this rule doesn't
       apply." The lights are local Bluetooth devices with no account, password or key.
   test-coverage:
-    status: todo
-    comment: Both suites together must reach 95% per module; not yet.
+    status: done
+    comment: >-
+      Both suites together cover every module at 95% or more (98.6% overall);
+      scripts/check_coverage.py enforces it per module in CI.
 
   # Gold
   devices: done
