@@ -1,7 +1,8 @@
 {
   "config": {
     "abort": {
-      "already_configured": "This device is already configured."
+      "already_configured": "This device is already configured.",
+      "reconfigure_successful": "The light was updated."
     },
     "error": {
       "cannot_connect": "Failed to connect to the device.",
@@ -23,6 +24,18 @@
         "data": {
           "address": "Bluetooth address",
           "name": "Name"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure the light",
+        "description": "Change the name, or enter the Bluetooth address of a lamp that replaced this one. Its entities keep their IDs and history.",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Name"
+        },
+        "data_description": {
+          "address": "The new lamp's Bluetooth address. It must not belong to another configured light.",
+          "name": "The device name shown in Home Assistant."
         }
       }
     }

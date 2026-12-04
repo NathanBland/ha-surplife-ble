@@ -10,12 +10,15 @@ from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import BluetoothServiceInfo, BluetoothServiceInfoBleak
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
 from homeassistant.const import CONF_ADDRESS, CONF_NAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
@@ -101,6 +104,28 @@ async def _validate_device(hass: HomeAssistant, address: str) -> str | None:
         return None
 
 
+@callback
+def _async_move_to_address(hass: HomeAssistant, entry: ConfigEntry, address: str) -> None:
+    """Re-key a light's device and entities to a new address (a replaced lamp).
+
+    Entity IDs, names, areas and history stay, because only the unique IDs change.
+    """
+    old = entry.data[CONF_ADDRESS]
+    entities = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(entities, entry.entry_id):
+        if entity.unique_id.startswith(old):
+            entities.async_update_entity(
+                entity.entity_id, new_unique_id=address + entity.unique_id[len(old) :]
+            )
+    devices = dr.async_get(hass)
+    if device := devices.async_get_device(identifiers={(DOMAIN, old)}):
+        devices.async_update_device(
+            device.id,
+            new_identifiers={(DOMAIN, address)},
+            new_connections={(dr.CONNECTION_BLUETOOTH, address)},
+        )
+
+
 class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle discovery and manual setup for Surplife BLE lights."""
 
@@ -122,7 +147,19 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Handle discovery via bluetooth advertisement matching."""
         await self.async_set_unique_id(discovery_info.address)
-        self._abort_if_unique_id_configured()
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, discovery_info.address
+        )
+        if entry is not None:
+            # A light that is already set up: hand over the new route to it, or
+            # retry a setup that was waiting for one.
+            if entry.state is ConfigEntryState.LOADED:
+                entry.runtime_data.coordinator.async_set_ble_device(
+                    discovery_info.device, discovery_info.advertisement
+                )
+            elif entry.state is ConfigEntryState.SETUP_RETRY:
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            return self.async_abort(reason="already_configured")
         self._discovery_info = discovery_info
         self._discovered_devices[discovery_info.address] = discovery_info
         name = discovery_info.name or discovery_info.address
@@ -233,6 +270,46 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
             description_placeholders={},
+        )
+
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the name, or the address of a lamp that was replaced."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            address = user_input[CONF_ADDRESS].strip().upper()
+            name = user_input.get(CONF_NAME, "").strip() or entry.title
+            moved = address != entry.unique_id
+            if moved:
+                # The address is the light's identity: a new one must not belong
+                # to another entry.
+                await self.async_set_unique_id(address)
+                self._abort_if_unique_id_configured()
+            error = await _validate_device(self.hass, address)
+            if error:
+                errors[CONF_ADDRESS] = error
+            else:
+                if moved:
+                    _async_move_to_address(self.hass, entry, address)
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=address,
+                    title=name,
+                    data_updates={CONF_ADDRESS: address},
+                )
+        current = user_input or {CONF_ADDRESS: entry.data[CONF_ADDRESS], CONF_NAME: entry.title}
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_ADDRESS, default=current[CONF_ADDRESS]): str,
+                    vol.Optional(CONF_NAME, default=current.get(CONF_NAME, "")): str,
+                }
+            ),
+            errors=errors,
         )
 
 
