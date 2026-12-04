@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
 
@@ -12,12 +13,14 @@ from homeassistant.components.light import (
     ATTR_RGB_COLOR,
     ATTR_WHITE,
     EFFECT_OFF,
-    ColorMode,
     LightEntity,
-    LightEntityFeature,
 )
-from homeassistant.components.light import (
+from homeassistant.components.light.const import (
     DOMAIN as LIGHT_DOMAIN,
+)
+from homeassistant.components.light.const import (
+    ColorMode,
+    LightEntityFeature,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
@@ -46,6 +49,7 @@ from .core.library import (
     segments_from_params,
     segments_params,
 )
+from .core.models import LightState
 from .core.moods import MOOD_NAMES, mood_named
 from .core.pixels import DEFAULT_DENSITY, DEFAULT_SPEED, PIXEL_MODES, PixelCommand
 from .core.presets import PRESET_NAMES, matching_preset
@@ -190,7 +194,7 @@ PLAY_EFFECT_SCHEMA = {
     vol.Optional(ATTR_FORCE_UPLOAD, default=False): cv.boolean,
 }
 
-_SERVICES = (
+_SERVICES: tuple[tuple[str, dict[Any, Any], str], ...] = (
     (SERVICE_SET_SEGMENTS, SET_SEGMENTS_SCHEMA, "async_set_segments"),
     (SERVICE_SET_ANIMATION, SET_ANIMATION_SCHEMA, "async_set_animation"),
     (SERVICE_UPLOAD_ANIMATION, UPLOAD_ANIMATION_SCHEMA, "async_upload_animation"),
@@ -273,7 +277,8 @@ class SurplifeLight(SurplifeEntity, LightEntity):
 
     @callback
     def _async_update_attrs(self) -> None:
-        state = self.coordinator.data
+        # None until the first refresh, whatever the coordinator's type says.
+        state: LightState | None = self.coordinator.data
         if state is None:
             return
         self._attr_is_on = state.power
@@ -580,7 +585,7 @@ class SurplifeLight(SurplifeEntity, LightEntity):
         entry = library.get(name) if library is not None else None
         return entry if entry is not None and entry.kind in self._library_kinds() else None
 
-    def _matching_saved_segments(self, segments: list[Any] | None) -> str | None:
+    def _matching_saved_segments(self, segments: Sequence[Any] | None) -> str | None:
         library = self.coordinator.library
         if library is None or not segments:
             return None

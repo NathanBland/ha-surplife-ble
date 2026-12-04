@@ -152,5 +152,8 @@ rules:
       The library makes no HTTP calls. The one HTTP fetch (an animation from a URL) uses
       Home Assistant's shared session from async_get_clientsession.
   strict-typing:
-    status: todo
-    comment: mypy --strict reports errors; there is no py.typed and no mypy job in CI yet.
+    status: done
+    comment: >-
+      mypy --strict (with warn_unreachable) passes over custom_components/surplife_ble, which
+      bundles its protocol library in core/, so no separate py.typed package is needed.
+      pyproject.toml holds the config and CI runs it.

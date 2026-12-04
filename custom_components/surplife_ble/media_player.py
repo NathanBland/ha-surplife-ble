@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components import media_source
-from homeassistant.components.media_player import (
-    BrowseMedia,
-    MediaPlayerEntity,
+from homeassistant.components.media_player import MediaPlayerEntity
+from homeassistant.components.media_player.browse_media import BrowseMedia
+from homeassistant.components.media_player.const import (
     MediaPlayerEntityFeature,
     MediaPlayerState,
 )
@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import animation
 from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
 from .core import curtain_c2
+from .core.models import LightState
 from .entity import SurplifeEntity
 from .errors import command_error, invalid
 
@@ -67,7 +68,8 @@ class SurplifeScreen(SurplifeEntity, MediaPlayerEntity):
 
     @callback
     def _async_update_attrs(self) -> None:
-        state = self.coordinator.data
+        # None until the first refresh, whatever the coordinator's type says.
+        state: LightState | None = self.coordinator.data
         if state is None:
             return
         if state.power is False:

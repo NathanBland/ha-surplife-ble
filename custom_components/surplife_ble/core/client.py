@@ -8,7 +8,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from dataclasses import replace
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from bleak import BleakClient
 from bleak.backends.device import BLEDevice
@@ -175,9 +175,12 @@ class LightClient:
             return
         self.mark_disconnected()
         created = self._client_factory(self.device)
-        self._client = await created if inspect.isawaitable(created) else created
-        if not self._client.is_connected:
-            await self._client.connect()
+        client = cast(
+            BleakClientLike, await created if inspect.isawaitable(created) else created
+        )
+        self._client = client
+        if not client.is_connected:
+            await client.connect()
         self._profile = self._build_profile()
         self._write_characteristic = self._choose_write_characteristic(self._profile)
 
@@ -673,9 +676,9 @@ class LightClient:
         self.state = state
         return state
 
-    def _reconcile_animation(self, state: LightState) -> None:
+    def _reconcile_animation(self, state: LightState | None) -> None:
         """Keep the remembered animation in step with what the lamp reports."""
-        if self._animation is None or state.raw_hex == "":
+        if self._animation is None or state is None or state.raw_hex == "":
             return
         if state.animation_model != self._animation.model:
             # The lamp left the animation (another app, a remote, a power cycle).
@@ -1485,6 +1488,7 @@ class LightClient:
                 )
             bytes.fromhex(record.payload_hex)
         for record in records:
+            assert record.characteristic is not None  # checked above
             await self.raw_write(
                 record.characteristic,
                 bytes.fromhex(record.payload_hex),
