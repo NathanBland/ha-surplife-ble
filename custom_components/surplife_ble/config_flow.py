@@ -177,14 +177,12 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            address = user_input[CONF_ADDRESS].strip()
+            if user_input[CONF_ADDRESS] == "__manual":
+                return await self.async_step_manual()
+            address = user_input[CONF_ADDRESS].strip().upper()
             name = user_input.get(CONF_NAME, "").strip() or "Surplife BLE light"
 
-            if address == "__manual":
-                # Show manual entry form
-                return await self.async_step_manual()
-
-            await self.async_set_unique_id(address.upper())
+            await self.async_set_unique_id(address)
             self._abort_if_unique_id_configured()
 
             # Discovered or typed, connect once before creating the entry.
@@ -246,9 +244,9 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            address = user_input[CONF_ADDRESS].strip()
+            address = user_input[CONF_ADDRESS].strip().upper()
             name = user_input.get(CONF_NAME, "").strip() or "Surplife BLE light"
-            await self.async_set_unique_id(address.upper())
+            await self.async_set_unique_id(address)
             self._abort_if_unique_id_configured()
 
             error = await _validate_device(self.hass, address)
