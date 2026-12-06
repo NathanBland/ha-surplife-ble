@@ -31,7 +31,10 @@ CURTAIN_C2_PRODUCT_ID = 0x00C2
 _REFERENCE_EXTENDED_IDS = frozenset({0xB6})
 
 # Retail names for products confirmed on hardware.
-_PRODUCT_NAMES = {170: "MIHEAL DX23012 floor lamp"}
+_PRODUCT_NAMES = {
+    170: "MIHEAL DX23012 floor lamp",
+    194: "IOTBT curtain lights",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,7 +291,7 @@ PRODUCTS: dict[int, SurplifeProduct] = {
         )
     },
     # Additional 20x20 / dynamic-size external_flash curtainLightE2 products from 60_surplife.js
-    # (194 / 0x00C2 is handled via CURTAIN_C2_PRODUCT_ID above).
+    # (including 194 / 0x00C2, which curtain_product() marks CURTAIN_VERIFIED).
     **{
         pid: SurplifeProduct(
             pid,
@@ -301,6 +304,7 @@ PRODUCTS: dict[int, SurplifeProduct] = {
             113,
             117,
             123,
+            194,
             230,
             247,
             555,

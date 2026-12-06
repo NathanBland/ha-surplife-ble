@@ -98,7 +98,7 @@ async def test_curtain_light_is_rgb_only_with_effects(ha: SimpleNamespace) -> No
     assert len(light._attr_effect_list) == curtain_c2.CURTAIN_EFFECT_COUNT + 1
     assert light._attr_effect is None
     assert light._attr_is_on is True
-    assert light._attr_device_info["model"] == "Curtain lights (IOTBT, product 0xc2)"
+    assert light._attr_device_info["model"] == "IOTBT curtain lights (product 194)"
 
 
 @pytest.mark.asyncio
