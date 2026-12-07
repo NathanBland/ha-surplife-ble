@@ -118,6 +118,40 @@ async def test_repeatable_probe_unlocks_classic_control() -> None:
         assert client.state.assumed
 
 
+class FlakyFirstConfirmationClient(FakeBleakClient):
+    """Answers every state query except the probe's confirmation."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.queries = 0
+
+    async def write_gatt_char(self, uuid: str, data: bytes, response: bool | None = None) -> None:
+        if bytes(data) == bytes.fromhex("818a8b96"):
+            self.queries += 1
+            if self.queries == 2:
+                self.writes.append((uuid, bytes(data), response))
+                return
+        await super().write_gatt_char(uuid, data, response)
+
+
+@pytest.mark.asyncio
+async def test_a_missed_probe_confirmation_is_made_up_by_the_next_refresh() -> None:
+    fake = FlakyFirstConfirmationClient()
+    client = LightClient(FakeDevice(), client_factory=lambda _device: fake)  # type: ignore[arg-type]
+    async with client:
+        resolution = await client.probe(allow_writes=True, response_timeout=0.01)
+        assert resolution is not None
+        assert not resolution.repeatable
+
+        state = await client.query_state(response_timeout=0.01)
+        assert state is not None
+        assert client.resolution is not None
+        assert client.resolution.repeatable
+
+        await client.set_rgb(255, 0, 0, brightness=50)
+        assert fake.writes[-1][1][0] == 0x31
+
+
 class FakeIotbtBleakClient(FakeBleakClient):
     """Fake device that responds to the magichome2-wrapped probe with EA81 state."""
 
