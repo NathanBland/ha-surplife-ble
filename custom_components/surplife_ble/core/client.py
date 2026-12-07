@@ -656,8 +656,20 @@ class LightClient:
         if result is None:
             return None
         resolution, state = result
-        resolution.repeatable = bool(self.resolution and self.resolution.repeatable)
-        resolution.transport = self.resolution.transport if self.resolution else None
+        previous = self.resolution
+        if previous is not None and not previous.repeatable:
+            # The probe saw one reply but missed the confirming one. A matching
+            # reply to the same query now is that confirmation; without it the
+            # light would stay locked until the integration is reloaded.
+            if (
+                resolution.frame_family == previous.frame_family
+                and resolution.model_num == previous.model_num
+            ):
+                previous.repeatable = True
+                previous.confidence = 1.0
+                previous.notes.append("State response repeated on a later refresh.")
+        resolution.repeatable = bool(previous and previous.repeatable)
+        resolution.transport = previous.transport if previous else None
         self.resolution = resolution
         self._reconcile_animation(state)
         self.state = state
