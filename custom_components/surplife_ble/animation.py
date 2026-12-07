@@ -69,7 +69,7 @@ def decode_animation(
     data: bytes,
     *,
     resample: str = "box",
-    max_frames: int = curtain_c2.MAX_UPLOAD_FRAMES,
+    max_frames: int | None = None,
     controller_side: str = "left",
     flip: bool = False,
     width: int = curtain_c2.GRID,
@@ -78,27 +78,34 @@ def decode_animation(
     """Decode image bytes into curtain frames and a preview. Blocking: run in an executor.
 
     Raises :class:`AnimationError` for unreadable images and for more than ``max_frames``
-    frames (the device holds at most 128).
+    frames (capped at the device's 102,400-byte flash limit for ``width x height``).
     """
-    if not 1 <= max_frames <= curtain_c2.MAX_UPLOAD_FRAMES:
+    grid_limit = curtain_c2.max_upload_frames(width, height)
+    if max_frames is None:
+        limit = grid_limit
+    elif not 1 <= max_frames <= grid_limit:
         raise AnimationError(
-            f"max_frames must be between 1 and {curtain_c2.MAX_UPLOAD_FRAMES}"
+            f"max_frames must be between 1 and {grid_limit} for a {width}x{height} curtain "
+            f"({curtain_c2.MAX_UPLOAD_BYTES} bytes)"
         )
+    else:
+        limit = max_frames
     try:
         loaded = curtain_c2.load_image_frames(
             io.BytesIO(data),
             resample=resample,
-            max_frames=max_frames,
+            max_frames=limit,
             controller_side=controller_side,
             flip=flip,
             count_all=False,
             width=width,
             height=height,
         )
-        if loaded.total > max_frames:
+        if loaded.total > limit:
             raise AnimationError(
-                f"too many frames: the animation has more than {max_frames} frames "
-                f"(the curtain holds at most {curtain_c2.MAX_UPLOAD_FRAMES}). "
+                f"too many frames: the animation has more than {limit} frames "
+                f"(a {width}x{height} curtain holds at most {grid_limit} frames, "
+                f"{curtain_c2.MAX_UPLOAD_BYTES} bytes). "
                 "Use fewer frames or a lower frame rate."
             )
         preview = curtain_c2.render_preview_png(
@@ -248,7 +255,7 @@ async def async_upload(
     brightness: int = 100,
     controller_side: str | None = None,
     flip: bool | None = None,
-    max_frames: int = curtain_c2.MAX_UPLOAD_FRAMES,
+    max_frames: int | None = None,
     resample: str = "box",
 ) -> int:
     """Decode ``source``, upload it to the curtain's flash and play it. Returns the frame count.
@@ -305,7 +312,12 @@ async def async_upload(
 
 
 async def async_check_source(
-    hass: HomeAssistant, source: AnimationSource, options: FrameOptions
+    hass: HomeAssistant,
+    source: AnimationSource,
+    options: FrameOptions,
+    *,
+    width: int = curtain_c2.GRID,
+    height: int = curtain_c2.GRID,
 ) -> int:
     """Decode a picture once to check it can be uploaded. Returns the frame count."""
     decoded = await hass.async_add_executor_job(
@@ -314,6 +326,8 @@ async def async_check_source(
             source.data,
             resample=options.resample,
             max_frames=options.max_frames,
+            width=width,
+            height=height,
         )
     )
     return len(decoded.frames)
@@ -345,26 +359,30 @@ async def async_play_saved(
     except LibraryError as err:
         raise AnimationError(str(err)) from err
     width, height = _grid_size(coordinator)
+    grid_limit = curtain_c2.max_upload_frames(width, height)
+    max_frames = (
+        grid_limit if options.max_frames is None else min(options.max_frames, grid_limit)
+    )
     decoded = await hass.async_add_executor_job(
         partial(
             decode_animation,
             data,
             resample=options.resample,
-            max_frames=options.max_frames,
+            max_frames=max_frames,
             controller_side=options.controller_side or coordinator.controller_side,
             flip=coordinator.flip if options.flip is None else options.flip,
             width=width,
             height=height,
         )
     )
-    steps: list[curtain_c2.UploadStep] | None = None
-    if callable(getattr(type(coordinator), "async_build_upload", None)):
-        steps = await coordinator.async_build_upload(decoded.frames)
-        digest = upload_digest(step.payload for step in steps)
-    else:
-        digest = coordinator.upload_digest(decoded.frames)
-    upload = force_upload or digest != library.flash_digest
     try:
+        steps: list[curtain_c2.UploadStep] | None = None
+        if callable(getattr(type(coordinator), "async_build_upload", None)):
+            steps = await coordinator.async_build_upload(decoded.frames)
+            digest = upload_digest(step.payload for step in steps)
+        else:
+            digest = coordinator.upload_digest(decoded.frames)
+        upload = force_upload or digest != library.flash_digest
         if upload:
             await coordinator.async_upload_animation(
                 decoded.frames,

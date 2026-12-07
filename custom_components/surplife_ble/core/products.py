@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .curtain_c2 import max_upload_frames
+
 TIER_SYMPHONY_E1 = "symphony-e1"
 TIER_RECOGNIZED = "recognized"
 
@@ -265,7 +267,8 @@ PRODUCTS: dict[int, SurplifeProduct] = {
     ),
     225: SurplifeProduct(225, "xdd", ("cct_xdd", "common"), ("wifibleCCTDrive",)),
     226: SurplifeProduct(226, "xdd", ("common",), ("wifibleCCTDrive",)),
-    # Fixed non-20x20 external_flash curtainLightE2 products from 60_surplife.js.
+    # Fixed non-20x20 external_flash curtainLightE2 products from 60_surplife.js
+    # (curtainSize_*) and CurtainPhotoGalleryDao.getAnimationFormerListFlashInfo.
     **{
         pid: SurplifeProduct(
             pid,
@@ -276,9 +279,10 @@ PRODUCTS: dict[int, SurplifeProduct] = {
             grid_size=size,
         )
         for pid, size in (
-            (97, (20, 13)),
+            (97, (13, 20)),
             (111, (20, 28)),
             (112, (30, 30)),
+            (117, (24, 24)),
             (136, (15, 17)),
             (137, (15, 19)),
             (138, (15, 24)),
@@ -288,6 +292,9 @@ PRODUCTS: dict[int, SurplifeProduct] = {
             (236, (30, 15)),
             (516, (24, 22)),
             (525, (24, 22)),
+            (570, (48, 16)),
+            (603, (48, 16)),
+            (606, (24, 24)),
         )
     },
     # Additional 20x20 / dynamic-size external_flash curtainLightE2 products from 60_surplife.js
@@ -302,17 +309,13 @@ PRODUCTS: dict[int, SurplifeProduct] = {
         )
         for pid in (
             113,
-            117,
             123,
             194,
             230,
             247,
             555,
             569,
-            570,
             600,
-            603,
-            606,
             610,
             611,
             612,
@@ -335,6 +338,13 @@ PRODUCTS: dict[int, SurplifeProduct] = {
         )
     },
 }
+
+# Highest frame count any known curtain grid fits in 102,400 bytes (393 at 13x10).
+MAX_CURTAIN_FRAMES = max(
+    max_upload_frames(*(product.grid_size or (20, 20)))
+    for product in PRODUCTS.values()
+    if product.external_flash and "curtainLightE2" in product.protocols
+)
 
 
 def product_for(product_id: int | None) -> SurplifeProduct | None:

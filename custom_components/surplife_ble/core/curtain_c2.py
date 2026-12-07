@@ -64,6 +64,13 @@ BYTES_PER_FRAME = PIXELS_PER_FRAME * 2
 MAX_UPLOAD_BYTES = 102400
 MAX_UPLOAD_FRAMES = MAX_UPLOAD_BYTES // BYTES_PER_FRAME
 STATUS_TOO_BIG = 0x02
+
+
+def max_upload_frames(width: int = GRID, height: int = GRID) -> int:
+    """Maximum frames that fit in the 102,400-byte flash buffer at ``width x height``."""
+    _check_range("width", width, 1, 65535)
+    _check_range("height", height, 1, 65535)
+    return max(1, MAX_UPLOAD_BYTES // (width * height * 2))
 # Decoding limits for untrusted images: a small GIF can declare huge or very many
 # frames, so both are capped before any frame is decoded.
 MAX_SOURCE_PIXELS = 4096 * 4096
@@ -521,7 +528,7 @@ def build_upload(
     """
     pixels_per_frame = width * height
     bytes_per_frame = pixels_per_frame * 2
-    max_frames = MAX_UPLOAD_BYTES // bytes_per_frame
+    max_frames = max_upload_frames(width, height)
     if not 1 <= len(frames) <= max_frames:
         raise ValueError(
             f"an upload needs 1 to {max_frames} frames "

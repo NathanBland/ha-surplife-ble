@@ -232,12 +232,13 @@ async def test_service_schemas_validate_ranges_and_fill_defaults(ha: SimpleNames
         "mode": 1,
         "speed": 50,
         "brightness": 100,
-        "max_frames": 128,
         "resample": "box",
     }
-    # No default for the orientation: a missing field means "use the device option".
+    # No default for orientation or max_frames: missing means use device/grid defaults.
     assert "controller_side" not in schema({"path": "/config/a.gif"})
     assert "flip" not in schema({"path": "/config/a.gif"})
+    assert "max_frames" not in schema({"path": "/config/a.gif"})
+    assert schema({"path": "/config/a.gif", "max_frames": 196})["max_frames"] == 196
     assert schema({"path": "/a.gif", "controller_side": "right", "flip": "true"})[
         "controller_side"
     ] == "right"
@@ -247,7 +248,7 @@ async def test_service_schemas_validate_ranges_and_fill_defaults(ha: SimpleNames
         {"speed": 101},
         {"brightness": 0},
         {"mode": 256},
-        {"max_frames": 129},
+        {"max_frames": 394},
         {"max_frames": 0},
         {"controller_side": "front"},
         {"resample": "cubic"},
@@ -1442,7 +1443,7 @@ async def test_cold_restart_registers_curtain_entities_before_ble(
     assert not coordinator.client.resolved
     assert coordinator.data is None
     assert coordinator.is_curtain is True
-    assert coordinator.curtain_grid_size == (20, 13)
+    assert coordinator.curtain_grid_size == (13, 20)
 
     entry = FakeEntry()
     entry.runtime_data = SimpleNamespace(coordinator=coordinator)
@@ -1455,3 +1456,98 @@ async def test_cold_restart_registers_curtain_entities_before_ble(
         "SurplifeScreenPreview",
         "SurplifeAnimationSpeed",
     ]
+
+
+class _ProductCurtain(FakeCurtain):
+    def __init__(self, product_id: int) -> None:
+        super().__init__()
+        self._product_id = product_id
+
+    def state_bytes(self) -> bytes:
+        raw = bytearray(super().state_bytes())
+        raw[3:5] = self._product_id.to_bytes(2, "big")
+        return bytes(raw)
+
+
+def _many_frame_gif(path: Path, count: int, size: tuple[int, int] = (4, 4)) -> Path:
+    from PIL import Image
+
+    images = [Image.new("RGB", size, (index % 256, 0, 0)) for index in range(count)]
+    images[0].save(path, save_all=True, append_images=images[1:], duration=100, loop=0)
+    return path
+
+
+@pytest.mark.asyncio
+async def test_larger_grid_caps_max_frames_on_upload_save_and_play(
+    ha: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from custom_components.surplife_ble.library import EffectLibrary
+
+    hass = FakeHass(allowed=(str(tmp_path),), config_dir=str(tmp_path / "config"))
+    coordinator, fake = await make_curtain(ha, hass, fake=_ProductCurtain(112))
+    assert coordinator.curtain_grid_size == (30, 30)
+    library = EffectLibrary(hass, "entry-30x30")
+    coordinator.library = library
+    light = ha.light.SurplifeLight(coordinator, FakeEntry())
+    light.hass = hass
+
+    too_long = _many_frame_gif(tmp_path / "57.gif", 57)
+    with pytest.raises(HomeAssistantError, match="56 frames"):
+        await call_upload(light, ha, path=str(too_long))
+    with pytest.raises(HomeAssistantError, match="between 1 and 56"):
+        await call_upload(light, ha, path=str(too_long), max_frames=80)
+    with pytest.raises(HomeAssistantError, match="56 frames"):
+        await light.async_save_effect(
+            **vol.Schema(ha.light.SAVE_EFFECT_SCHEMA)({"name": "Long", "source": str(too_long)})
+        )
+    assert fake.writes == []
+
+    # Legacy stored entries with max_frames=128 clamp to the 30x30 grid limit (56).
+    short_bytes = _many_frame_gif(tmp_path / "2.gif", 2).read_bytes()
+    short_entry = await library.async_add(
+        "ShortLegacy", "frames", {"max_frames": 128}, reserved=[], source=short_bytes,
+        source_name="2.gif",
+    )
+
+    async def fast_upload(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(coordinator.client, "upload_curtain_animation", fast_upload)
+    assert await ha.animation.async_play_saved(hass, coordinator, library, short_entry) is True
+
+    # Simulate a legacy 57-frame entry saved before grid-aware validation: clamped cleanly.
+    long_entry = await library.async_add(
+        "LongLegacy", "frames", {"max_frames": 128}, reserved=[], source=too_long.read_bytes(),
+        source_name="57.gif",
+    )
+    with pytest.raises(HomeAssistantError, match="56 frames"):
+        await ha.animation.async_play_saved(hass, coordinator, library, long_entry)
+
+    # Any ValueError during build_upload inside async_play_saved becomes HomeAssistantError.
+    async def fail_build(_frames: Any) -> list[Any]:
+        raise ValueError("build limit exceeded")
+
+    monkeypatch.setattr(coordinator, "async_build_upload", fail_build)
+    with pytest.raises(HomeAssistantError, match="build limit exceeded"):
+        await ha.animation.async_play_saved(hass, coordinator, library, short_entry)
+
+
+@pytest.mark.asyncio
+async def test_smaller_grid_allows_more_than_128_frames(
+    ha: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hass = FakeHass(allowed=(str(tmp_path),))
+    coordinator, _fake = await make_curtain(ha, hass, fake=_ProductCurtain(97))
+    assert coordinator.curtain_grid_size == (13, 20)
+    light = ha.light.SurplifeLight(coordinator, FakeEntry())
+    light.hass = hass
+
+    path = _many_frame_gif(tmp_path / "130.gif", 130)
+    uploaded_counts: list[int] = []
+
+    async def capture_upload(frames: list[Any], **_kwargs: Any) -> None:
+        uploaded_counts.append(len(frames))
+
+    monkeypatch.setattr(coordinator.client, "upload_curtain_animation", capture_upload)
+    await call_upload(light, ha, path=str(path))
+    assert uploaded_counts == [130]

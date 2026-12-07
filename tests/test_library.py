@@ -75,8 +75,16 @@ def test_frame_options_round_trip_and_checks() -> None:
     options = core.FrameOptions(speed=20, controller_side="right", flip=True, resample="nearest")
     assert core.FrameOptions.from_dict(options.to_dict()) == options
     assert core.FrameOptions.from_dict({}) == core.FrameOptions()
-    for bad in ({"controller_side": "top"}, {"flip": "yes"}, {"resample": "bicubic"},
-                {"max_frames": 129}, {"speed": 0}):  # fmt: skip
+    assert core.FrameOptions().max_frames is None
+    assert core.FrameOptions.from_dict({"max_frames": 128}).max_frames == 128
+    for bad in (
+        {"controller_side": "top"},
+        {"flip": "yes"},
+        {"resample": "bicubic"},
+        {"max_frames": 394},
+        {"max_frames": 0},
+        {"speed": 0},
+    ):
         with pytest.raises(core.LibraryError):
             core.FrameOptions.from_dict(bad)
 

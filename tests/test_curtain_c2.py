@@ -749,3 +749,14 @@ def test_parse_state_decodes_color_mode_led_count_and_flash_version() -> None:
     assert d["color_mode"] == "0xf0"
     assert d["led_count"] == 400
     assert d["flash_version"] == 2
+
+
+def test_max_upload_frames_scales_with_grid_size() -> None:
+    assert curtain_c2.max_upload_frames(20, 20) == 128
+    assert curtain_c2.max_upload_frames(30, 30) == 56
+    assert curtain_c2.max_upload_frames(48, 16) == 66
+    assert curtain_c2.max_upload_frames(24, 24) == 88
+    assert curtain_c2.max_upload_frames(13, 20) == 196
+    assert curtain_c2.max_upload_frames(13, 10) == 393
+    with pytest.raises(ValueError):
+        curtain_c2.max_upload_frames(0, 20)
