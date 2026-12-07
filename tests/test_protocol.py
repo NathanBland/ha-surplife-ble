@@ -204,6 +204,15 @@ def test_iotbt_state_color_mode_has_no_white() -> None:
     assert state.white == 0  # color mode should not report white
 
 
+def test_iotbt_white_mode_requires_0x6f_sub_mode() -> None:
+    non_white = bytearray(IOTBT_WHITE)
+    non_white[8] = 0x70
+    state = parse_state(bytes(non_white))
+    assert state is not None
+    assert state.animation_model is None
+    assert state.white == 0
+
+
 def test_iotbt_e0_rgb_encodes_hue_in_180_scale() -> None:
     """IOTBT uses 0-180 hue (half degrees), not 0-255 like extended-custom."""
     # Red: hue=0 in both scales.

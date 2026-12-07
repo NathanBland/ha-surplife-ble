@@ -51,7 +51,7 @@ from .core.models import LightState
 from .core.moods import MOOD_NAMES, mood_named
 from .core.pixels import DEFAULT_DENSITY, DEFAULT_SPEED, PIXEL_MODES, PixelCommand
 from .core.presets import PRESET_NAMES, matching_preset
-from .core.products import product_for
+from .core.products import MAX_CURTAIN_FRAMES, product_for
 from .core.protocol import IOTBT_PLAYLIST_MAX_STEPS
 from .entity import SurplifeEntity
 from .errors import command_error, invalid
@@ -128,8 +128,8 @@ UPLOAD_ANIMATION_SCHEMA = {
     # No defaults: when a field is missing, the options of the config entry apply.
     vol.Optional(ATTR_CONTROLLER_SIDE): vol.In(list(curtain_c2.CONTROLLER_SIDES)),
     vol.Optional(ATTR_FLIP): cv.boolean,
-    vol.Optional(ATTR_MAX_FRAMES, default=curtain_c2.MAX_UPLOAD_FRAMES): vol.All(
-        vol.Coerce(int), vol.Range(min=1, max=curtain_c2.MAX_UPLOAD_FRAMES)
+    vol.Optional(ATTR_MAX_FRAMES): vol.All(
+        vol.Coerce(int), vol.Range(min=1, max=MAX_CURTAIN_FRAMES)
     ),
     vol.Optional(ATTR_RESAMPLE, default="box"): vol.In(["nearest", "box", "lanczos"]),
 }
@@ -144,7 +144,7 @@ SAVE_EFFECT_SCHEMA = {
     vol.Optional(ATTR_CONTROLLER_SIDE): vol.In(list(curtain_c2.CONTROLLER_SIDES)),
     vol.Optional(ATTR_FLIP): cv.boolean,
     vol.Optional(ATTR_MAX_FRAMES): vol.All(
-        vol.Coerce(int), vol.Range(min=1, max=curtain_c2.MAX_UPLOAD_FRAMES)
+        vol.Coerce(int), vol.Range(min=1, max=MAX_CURTAIN_FRAMES)
     ),
     vol.Optional(ATTR_RESAMPLE): vol.In(["nearest", "box", "lanczos"]),
 }
@@ -449,7 +449,7 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             brightness=kwargs[ATTR_BRIGHTNESS],
             controller_side=kwargs.get(ATTR_CONTROLLER_SIDE),
             flip=kwargs.get(ATTR_FLIP),
-            max_frames=kwargs[ATTR_MAX_FRAMES],
+            max_frames=kwargs.get(ATTR_MAX_FRAMES),
             resample=kwargs[ATTR_RESAMPLE],
         )
 
@@ -702,7 +702,10 @@ class SurplifeLight(SurplifeEntity, LightEntity):
                 "upload_animation first",
             )
         # Fail now, not when the effect is played, if the picture cannot be used.
-        await animation.async_check_source(self.hass, source, options)
+        width, height = self.coordinator.curtain_grid_size
+        await animation.async_check_source(
+            self.hass, source, options, width=width, height=height
+        )
         await library.async_add(
             name,
             KIND_FRAMES,

@@ -38,6 +38,9 @@ MODE_NAMES = {
     MODE_SCENE: "scene",
     MODE_DIY: "diy",
 }
+COLOR_MODE_RGB = 0xF0
+COLOR_MODE_CCT = 0x0F
+COLOR_MODE_RGB_CCT = 0x5A
 
 # Built-in effect IDs. Effects 1 and 10 are verified on hardware. The device echoes any ID
 # from 0 to 255 in its state, so the real number of effects is unknown. 100 is a
@@ -61,6 +64,13 @@ BYTES_PER_FRAME = PIXELS_PER_FRAME * 2
 MAX_UPLOAD_BYTES = 102400
 MAX_UPLOAD_FRAMES = MAX_UPLOAD_BYTES // BYTES_PER_FRAME
 STATUS_TOO_BIG = 0x02
+
+
+def max_upload_frames(width: int = GRID, height: int = GRID) -> int:
+    """Maximum frames that fit in the 102,400-byte flash buffer at ``width x height``."""
+    _check_range("width", width, 1, 65535)
+    _check_range("height", height, 1, 65535)
+    return max(1, MAX_UPLOAD_BYTES // (width * height * 2))
 # Decoding limits for untrusted images: a small GIF can declare huge or very many
 # frames, so both are capped before any frame is decoded.
 MAX_SOURCE_PIXELS = 4096 * 4096
@@ -203,6 +213,9 @@ class CurtainState:
     raw: bytes
     byte8: int = 0
     byte9: int = 0
+    color_mode: int | None = None
+    led_count: int | None = None
+    flash_version: int | None = None
 
     @property
     def mode_name(self) -> str:
@@ -220,6 +233,9 @@ class CurtainState:
             "byte9": self.byte9,
             "product_id": f"0x{self.product_id:04x}",
             "led_version": self.led_version,
+            "color_mode": f"0x{self.color_mode:02x}" if self.color_mode is not None else None,
+            "led_count": self.led_count,
+            "flash_version": self.flash_version,
             "raw_hex": self.raw.hex(),
         }
 
@@ -253,6 +269,14 @@ def parse_state(packet: bytes) -> CurtainState | None:
     power_state = True if power_byte == POWER_ON else False if power_byte == POWER_OFF else None
     in_scene = body[7] == MODE_SCENE
     has_speed = body[7] in (MODE_SCENE, MODE_DIY)
+    color_mode = (
+        body[10]
+        if len(body) > 10
+        and body[10] in (COLOR_MODE_RGB, COLOR_MODE_CCT, COLOR_MODE_RGB_CCT)
+        else None
+    )
+    led_count = int.from_bytes(body[17:19], "big") if len(body) >= 19 else None
+    flash_version = body[22] if len(body) > 22 else None
     return CurtainState(
         power=power_state,
         mode=body[7],
@@ -263,6 +287,9 @@ def parse_state(packet: bytes) -> CurtainState | None:
         raw=body,
         byte8=body[8],
         byte9=body[9],
+        color_mode=color_mode,
+        led_count=led_count,
+        flash_version=flash_version,
     )
 
 
@@ -298,24 +325,26 @@ def pixel_index(
     controller_side: str = "left",
     mirror: bool = False,
     flip: bool = False,
+    width: int = GRID,
+    height: int = GRID,
 ) -> int:
     """Return the buffer index of image pixel (x, y).
 
-    The strings hang vertically. Index = column * 20 + row. Row 0 is the TOP of a
+    The strings hang vertically. Index = column * height + row. Row 0 is the TOP of a
     string and the index runs down it. Column 0 is the string nearest the controller.
     The order is not serpentine. In the image, y = 0 is the top.
 
     ``controller_side`` says where the controller box hangs when the image is viewed.
     With ``"left"`` (the default) image column x = 0 is the controller-side string. With
-    ``"right"`` the columns are reversed (x -> 19 - x), so x = 19 is the controller-side
-    string. ``mirror`` flips that choice (an alias for switching the side). ``flip`` maps
-    y to 19 - y.
+    ``"right"`` the columns are reversed (x -> width - 1 - x), so x = width - 1 is the
+    controller-side string. ``mirror`` flips that choice (an alias for switching the
+    side). ``flip`` maps y to height - 1 - y.
     """
-    _check_range("x", x, 0, GRID - 1)
-    _check_range("y", y, 0, GRID - 1)
-    column = GRID - 1 - x if _mirrored(controller_side, mirror) else x
-    row = GRID - 1 - y if flip else y
-    return column * GRID + row
+    _check_range("x", x, 0, width - 1)
+    _check_range("y", y, 0, height - 1)
+    column = width - 1 - x if _mirrored(controller_side, mirror) else x
+    row = height - 1 - y if flip else y
+    return column * height + row
 
 
 def image_to_frame(
@@ -324,20 +353,29 @@ def image_to_frame(
     controller_side: str = "left",
     mirror: bool = False,
     flip: bool = False,
+    width: int = GRID,
+    height: int = GRID,
 ) -> list[RGB]:
-    """Map 400 row-major image pixels (index ``y * 20 + x``) to buffer order.
+    """Map row-major image pixels (index ``y * width + x``) to buffer order.
 
     See :func:`pixel_index` for ``controller_side``, ``mirror`` and ``flip``.
     """
-    if len(pixels) != PIXELS_PER_FRAME:
-        raise ValueError(f"an image frame needs {PIXELS_PER_FRAME} pixels, got {len(pixels)}")
-    frame: list[RGB] = [(0, 0, 0)] * PIXELS_PER_FRAME
-    for y in range(GRID):
-        for x in range(GRID):
+    expected = width * height
+    if len(pixels) != expected:
+        raise ValueError(f"an image frame needs {expected} pixels, got {len(pixels)}")
+    frame: list[RGB] = [(0, 0, 0)] * expected
+    for y in range(height):
+        for x in range(width):
             index = pixel_index(
-                x, y, controller_side=controller_side, mirror=mirror, flip=flip
+                x,
+                y,
+                controller_side=controller_side,
+                mirror=mirror,
+                flip=flip,
+                width=width,
+                height=height,
             )
-            frame[index] = pixels[y * GRID + x]
+            frame[index] = pixels[y * width + x]
     return frame
 
 
@@ -347,46 +385,68 @@ def frame_to_image(
     controller_side: str = "left",
     mirror: bool = False,
     flip: bool = False,
+    width: int = GRID,
+    height: int = GRID,
 ) -> list[RGB]:
     """Invert :func:`image_to_frame`: buffer-order pixels back to row-major image pixels."""
-    if len(frame) != PIXELS_PER_FRAME:
-        raise ValueError(f"a frame needs {PIXELS_PER_FRAME} pixels, got {len(frame)}")
+    expected = width * height
+    if len(frame) != expected:
+        raise ValueError(f"a frame needs {expected} pixels, got {len(frame)}")
     return [
-        frame[pixel_index(x, y, controller_side=controller_side, mirror=mirror, flip=flip)]
-        for y in range(GRID)
-        for x in range(GRID)
+        frame[
+            pixel_index(
+                x,
+                y,
+                controller_side=controller_side,
+                mirror=mirror,
+                flip=flip,
+                width=width,
+                height=height,
+            )
+        ]
+        for y in range(height)
+        for x in range(width)
     ]
 
 
-def render_preview_png(pixels: Sequence[RGB], scale: int = 10) -> bytes:
-    """Render 400 row-major pixels as a PNG, scaled up with nearest-neighbor (200 x 200)."""
-    if len(pixels) != PIXELS_PER_FRAME:
-        raise ValueError(f"a preview needs {PIXELS_PER_FRAME} pixels, got {len(pixels)}")
+def render_preview_png(
+    pixels: Sequence[RGB], scale: int = 10, *, width: int = GRID, height: int = GRID
+) -> bytes:
+    """Render row-major pixels as a PNG, scaled up with nearest-neighbor."""
+    expected = width * height
+    if len(pixels) != expected:
+        raise ValueError(f"a preview needs {expected} pixels, got {len(pixels)}")
     try:
         import io
 
         from PIL import Image
     except ImportError as err:
         raise RuntimeError("Pillow is required to render a preview") from err
-    image = Image.frombytes("RGB", (GRID, GRID), bytes(c for pixel in pixels for c in pixel))
-    image = image.resize((GRID * scale, GRID * scale), Image.Resampling.NEAREST)
+    image = Image.frombytes("RGB", (width, height), bytes(c for pixel in pixels for c in pixel))
+    image = image.resize((width * scale, height * scale), Image.Resampling.NEAREST)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
 
 
-def solid_frame(color: RGB) -> list[RGB]:
+def solid_frame(color: RGB, *, width: int = GRID, height: int = GRID) -> list[RGB]:
     """A frame with every pixel set to ``color`` (buffer order does not matter)."""
-    return [color] * PIXELS_PER_FRAME
+    return [color] * (width * height)
 
 
-def frame_blob(pixels: Sequence[RGB], calibration: ColorCalibration | None = None) -> bytes:
-    """Pack 400 buffer-order pixels into an 800-byte big-endian blob.
+def frame_blob(
+    pixels: Sequence[RGB],
+    calibration: ColorCalibration | None = None,
+    *,
+    expected_pixels: int | None = None,
+) -> bytes:
+    """Pack buffer-order pixels into a big-endian 16-bit HSV blob.
 
     An optional ``calibration`` adjusts every pixel before the coarse HSV conversion.
     """
-    if len(pixels) != PIXELS_PER_FRAME:
-        raise ValueError(f"a frame needs {PIXELS_PER_FRAME} pixels, got {len(pixels)}")
+    expected = PIXELS_PER_FRAME if expected_pixels is None else expected_pixels
+    if len(pixels) != expected:
+        raise ValueError(f"a frame needs {expected} pixels, got {len(pixels)}")
     if calibration is None or calibration.is_identity:
         return b"".join(pixel_hsv16(*pixel).to_bytes(2, "big") for pixel in pixels)
     cache: dict[RGB, bytes] = {}
@@ -421,13 +481,13 @@ class UploadStep(NamedTuple):
     acked: bool
 
 
-def upload_header(frame_count: int) -> bytes:
+def upload_header(frame_count: int, *, bytes_per_frame: int = BYTES_PER_FRAME) -> bytes:
     """``EA 01 01 <u32 total bytes> 00 x16 <u16 frames> 00 x15`` (40 bytes).
 
-    ``total`` is 800 * frames (20 * 20 * 2 bytes per frame), not the pixel count. The
+    ``total`` is ``bytes_per_frame * frames`` (800 at 20 x 20), not the pixel count. The
     device answers ``EA 01 02`` if it is above 102400.
     """
-    total = BYTES_PER_FRAME * frame_count
+    total = bytes_per_frame * frame_count
     return (
         bytes((0xEA, 0x01, 0x01))
         + total.to_bytes(4, "big")
@@ -453,32 +513,37 @@ def upload_address(block_lengths: Sequence[int]) -> bytes:
 
 
 def build_upload(
-    frames: Sequence[Sequence[RGB]], calibration: ColorCalibration | None = None
+    frames: Sequence[Sequence[RGB]],
+    calibration: ColorCalibration | None = None,
+    *,
+    width: int = GRID,
+    height: int = GRID,
 ) -> list[UploadStep]:
     """Build the header, address, content and end payloads for an upload.
 
-    Every frame is a list of 400 buffer-order pixels and is compressed separately.
-    All payloads are sent with cmdId 0x0A. At most ``MAX_UPLOAD_FRAMES`` (128) frames
-    fit in the device. An optional ``calibration`` adjusts the pixel colors first.
-
-    Every step is acked, so the sender waits for the device reply before it sends the next
-    step. This is the flow control of the upload: without it a weak Bluetooth link loses
-    frames silently.
-
-    1. Header, see :func:`upload_header` (reply ``EA 01 <status>``).
-    2. Address, see :func:`upload_address` (reply ``EA 02 <status>``).
-    3. Content ``EA 03 <u16 index from 1> <lz4 block>`` per frame. The device answers each
-       frame with ``EA 03 <u16 index> <status>``.
-    4. End ``EA 04 00`` (reply ``EA 04 <status>``).
+    Every frame is a list of ``width * height`` buffer-order pixels and is compressed
+    separately. All payloads are sent with cmdId 0x0A. At most
+    ``MAX_UPLOAD_BYTES // (width * height * 2)`` frames fit in the device (128 at 20 x 20).
+    An optional ``calibration`` adjusts the pixel colors first.
     """
-    if not 1 <= len(frames) <= MAX_UPLOAD_FRAMES:
+    pixels_per_frame = width * height
+    bytes_per_frame = pixels_per_frame * 2
+    max_frames = max_upload_frames(width, height)
+    if not 1 <= len(frames) <= max_frames:
         raise ValueError(
-            f"an upload needs 1 to {MAX_UPLOAD_FRAMES} frames "
-            f"({MAX_UPLOAD_BYTES} bytes at 20x20), got {len(frames)}"
+            f"an upload needs 1 to {max_frames} frames "
+            f"({MAX_UPLOAD_BYTES} bytes at {width}x{height}), got {len(frames)}"
         )
-    blocks = [lz4_block(frame_blob(frame, calibration)) for frame in frames]
+    blocks = [
+        lz4_block(frame_blob(frame, calibration, expected_pixels=pixels_per_frame))
+        for frame in frames
+    ]
     steps = [
-        UploadStep("header", upload_header(len(blocks)), True),
+        UploadStep(
+            "header",
+            upload_header(len(blocks), bytes_per_frame=bytes_per_frame),
+            True,
+        ),
         UploadStep("address", upload_address([len(block) for block in blocks]), True),
     ]
     for index, block in enumerate(blocks, 1):
@@ -554,6 +619,180 @@ def play(mode: int = 1, speed: int = 50, brightness: int = 100) -> CurtainComman
     return CurtainCommand(bytes((0xE2, 0x09, mode, speed, brightness, 0x00)), CMD_PLAY)
 
 
+def size_inquiry() -> CurtainCommand:
+    """``E2 31`` query for the curtain's dynamic pixel matrix dimensions."""
+    return CurtainCommand(bytes((0xE2, 0x31)), CMD_PLAY)
+
+
+def size_set(width: int, height: int, total_pixels: int | None = None) -> CurtainCommand:
+    """``E2 32 <w16> <h16> <total32>`` configure dynamic curtain matrix dimensions."""
+    _check_range("width", width, 1, 65535)
+    _check_range("height", height, 1, 65535)
+    total = width * height if total_pixels is None else total_pixels
+    _check_range("total_pixels", total, 1, 0xFFFFFFFF)
+    payload = (
+        bytes((0xE2, 0x32))
+        + width.to_bytes(2, "big")
+        + height.to_bytes(2, "big")
+        + total.to_bytes(4, "big")
+    )
+    return CurtainCommand(payload, CMD_PLAY)
+
+
+def reversal(reversed_screen: bool) -> CurtainCommand:
+    """``E2 03 00 <00|01>`` flip/reverse curtain orientation (0x01 = non-reversed/normal)."""
+    return CurtainCommand(
+        bytes((0xE2, 0x03, 0x00, 0x00 if reversed_screen else 0x01)), CMD_PLAY
+    )
+
+
+def frame_number(frame_count: int) -> CurtainCommand:
+    """``E2 07 <frame_count>`` set total frames for non-flash RAM upload (174, 179)."""
+    _check_range("frame_count", frame_count, 1, 255)
+    return CurtainCommand(bytes((0xE2, 0x07, frame_count)), CMD_UPLOAD)
+
+
+def frame_data(
+    frame_index: int,
+    pixels: Sequence[RGB],
+    calibration: ColorCalibration | None = None,
+    *,
+    expected_pixels: int | None = None,
+) -> CurtainCommand:
+    """``E2 08 <1-based frame_index> <HSV16 pixels...>`` for non-flash RAM upload."""
+    _check_range("frame_index", frame_index, 1, 255)
+    payload = bytes((0xE2, 0x08, frame_index)) + frame_blob(
+        pixels, calibration, expected_pixels=expected_pixels
+    )
+    return CurtainCommand(payload, CMD_UPLOAD)
+
+
+def build_ram_upload(
+    frames: Sequence[Sequence[RGB]],
+    calibration: ColorCalibration | None = None,
+    *,
+    width: int = GRID,
+    height: int = GRID,
+) -> list[UploadStep]:
+    """Build unacked ``E2 07`` + ``E2 08`` steps for non-flash ``curtainLightE2`` (174, 179)."""
+    if not 1 <= len(frames) <= 255:
+        raise ValueError(f"a RAM upload needs 1 to 255 frames, got {len(frames)}")
+    expected_pixels = width * height
+    steps = [UploadStep("frame_count", frame_number(len(frames)).payload, False)]
+    for index, frame in enumerate(frames, 1):
+        steps.append(
+            UploadStep(
+                f"frame {index}",
+                frame_data(index, frame, calibration, expected_pixels=expected_pixels).payload,
+                False,
+            )
+        )
+    return steps
+
+
+def photo_gallery(
+    gallery_id: int,
+    *,
+    mode: int = 1,
+    speed: int = 50,
+    brightness: int = 100,
+    preview: bool = False,
+    play_now: bool = True,
+) -> CurtainCommand:
+    """``E2 01`` select/play a built-in photo gallery item (v1 8-bit ID)."""
+    _check_range("gallery_id", gallery_id, 0, 255)
+    _check_range("mode", mode, 0, 255)
+    _check_range("speed", speed, 0, 100)
+    _check_range("brightness", brightness, 0, 100)
+    payload = bytes(
+        (
+            0xE2,
+            0x01,
+            0x01 if preview else 0x00,
+            0x01 if play_now else 0x00,
+            gallery_id,
+            mode,
+            speed,
+            brightness,
+        )
+    )
+    return CurtainCommand(payload, CMD_PLAY)
+
+
+def photo_gallery_v2(
+    gallery_id: int,
+    *,
+    mode: int = 1,
+    speed: int = 50,
+    brightness: int = 100,
+    extra: int = 0,
+    preview: bool = False,
+) -> CurtainCommand:
+    """``E2 1A`` select/play a built-in photo gallery item (v2 16-bit ID)."""
+    _check_range("gallery_id", gallery_id, 0, 65535)
+    _check_range("mode", mode, 0, 255)
+    _check_range("speed", speed, 0, 100)
+    _check_range("brightness", brightness, 0, 100)
+    _check_range("extra", extra, 0, 255)
+    payload = (
+        bytes((0xE2, 0x1A, 0x01 if preview else 0x00, mode))
+        + gallery_id.to_bytes(2, "big")
+        + bytes((speed, brightness, extra))
+    )
+    return CurtainCommand(payload, CMD_PLAY)
+
+
+def gallery_swiper(gallery_ids: Sequence[int], duration: int) -> CurtainCommand:
+    """``E2 0F 00 <duration> <count> <id8...>`` cycle built-in gallery items (v1)."""
+    if not 1 <= len(gallery_ids) <= 255:
+        raise ValueError(f"gallery_ids must have 1 to 255 items, got {len(gallery_ids)}")
+    _check_range("duration", duration, 0, 255)
+    for gid in gallery_ids:
+        _check_range("gallery_id", gid, 0, 255)
+    return CurtainCommand(
+        bytes((0xE2, 0x0F, 0x00, duration, len(gallery_ids), *gallery_ids)), CMD_PLAY
+    )
+
+
+def gallery_swiper_v2(gallery_ids: Sequence[int], duration: int) -> CurtainCommand:
+    """``E2 19 00 <duration> <count> <id16...>`` cycle built-in gallery items (v2)."""
+    if not 1 <= len(gallery_ids) <= 255:
+        raise ValueError(f"gallery_ids must have 1 to 255 items, got {len(gallery_ids)}")
+    _check_range("duration", duration, 0, 255)
+    encoded_ids = bytearray()
+    for gid in gallery_ids:
+        _check_range("gallery_id", gid, 0, 65535)
+        encoded_ids += gid.to_bytes(2, "big")
+    return CurtainCommand(
+        bytes((0xE2, 0x19, 0x00, duration, len(gallery_ids))) + bytes(encoded_ids), CMD_PLAY
+    )
+
+
+def tree_top_light_color(
+    hue: int,
+    saturation: int,
+    brightness: int = 100,
+    *,
+    mode: int = 0,
+    white_temp: int = 0,
+    white_brightness: int = 0,
+) -> CurtainCommand:
+    """``E2 18 <mode> <hs_hi> <hs_lo> <bright> <white_temp> <white_bright>`` tree-top star."""
+    _check_range("mode", mode, 0, 255)
+    _check_range("hue", hue, 0, 359)
+    _check_range("saturation", saturation, 0, 100)
+    _check_range("brightness", brightness, 0, 100)
+    _check_range("white_temp", white_temp, 0, 100)
+    _check_range("white_brightness", white_brightness, 0, 100)
+    packed = ((hue & 0x1FF) << 7) | (saturation & 0x7F)
+    return CurtainCommand(
+        bytes(
+            (0xE2, 0x18, mode, packed >> 8, packed & 0xFF, brightness, white_temp, white_brightness)
+        ),
+        CMD_PLAY,
+    )
+
+
 class ImageFrames(NamedTuple):
     frames: list[list[RGB]]  # buffer-order frames, already mapped
     total: int  # frames found in the file before truncation
@@ -568,17 +807,19 @@ def load_image_frames(
     mirror: bool = False,
     flip: bool = False,
     count_all: bool = True,
+    width: int = GRID,
+    height: int = GRID,
 ) -> ImageFrames:
-    """Read every frame of a PNG, JPEG, GIF or WebP file as buffer-order 20 x 20 frames.
+    """Read every frame of a PNG, JPEG, GIF or WebP file as buffer-order ``width x height`` frames.
 
     ``path`` is a file name or a binary file object. Frames are composited on black,
-    converted to RGB and resized to 20 x 20 (stretched). ``resample`` is nearest, box or
-    lanczos. The device shows every frame for the same time, so an animation frame that
-    lasts N times the shortest frame duration is repeated N times. At most ``max_frames``
-    frames are kept. ``controller_side``, ``mirror`` and
-    ``flip`` are described in :func:`pixel_index`. With ``count_all=False`` decoding stops
-    one frame after ``max_frames``, so ``total`` is then only a lower bound
-    (``max_frames + 1`` means "more than ``max_frames``").
+    converted to RGB and resized to ``width x height`` (stretched). ``resample`` is
+    nearest, box or lanczos. The device shows every frame for the same time, so an
+    animation frame that lasts N times the shortest frame duration is repeated N times. At
+    most ``max_frames`` frames are kept. ``controller_side``, ``mirror`` and ``flip`` are
+    described in :func:`pixel_index`. With ``count_all=False`` decoding stops one frame
+    after ``max_frames``, so ``total`` is then only a lower bound (``max_frames + 1``
+    means "more than ``max_frames``").
     """
     try:
         from PIL import Image
@@ -603,10 +844,10 @@ def load_image_frames(
     except (OSError, ValueError) as err:  # includes UnidentifiedImageError
         raise ValueError(f"not a readable image: {err}") from err
     with opened as image:
-        width, height = image.size
-        if width * height > MAX_SOURCE_PIXELS:
+        source_width, source_height = image.size
+        if source_width * source_height > MAX_SOURCE_PIXELS:
             raise ValueError(
-                f"the image is too large ({width} x {height}); "
+                f"the image is too large ({source_width} x {source_height}); "
                 f"at most {MAX_SOURCE_PIXELS} pixels per frame"
             )
         n_frames = getattr(image, "n_frames", 1)
@@ -614,7 +855,7 @@ def load_image_frames(
             raise ValueError(
                 f"the image has too many frames ({n_frames}); at most {MAX_SOURCE_FRAMES}"
             )
-        # Each source frame is shrunk to 20 x 20 as soon as it is decoded, so no
+        # Each source frame is shrunk to width x height as soon as it is decoded, so no
         # full-size copies are kept. Durations are collected first: the curtain shows
         # every frame for the same time, so a frame that lasts N times the shortest frame
         # duration is repeated N times.
@@ -635,12 +876,17 @@ def load_image_frames(
             rgba = image.convert("RGBA")
             background = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
             rgb = Image.alpha_composite(background, rgba).convert("RGB")
-            small = rgb.resize((GRID, GRID), filters[resample])
+            small = rgb.resize((width, height), filters[resample])
             del rgba, background, rgb
             data = small.tobytes()
             pixels = [(data[i], data[i + 1], data[i + 2]) for i in range(0, len(data), 3)]
             frame = image_to_frame(
-                pixels, controller_side=controller_side, mirror=mirror, flip=flip
+                pixels,
+                controller_side=controller_side,
+                mirror=mirror,
+                flip=flip,
+                width=width,
+                height=height,
             )
             for _ in range(repeats):
                 total += 1

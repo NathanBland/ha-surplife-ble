@@ -61,8 +61,9 @@
 | Light | Product ID | What works | Status |
 | --- | --- | --- | --- |
 | MIHEAL DX23012 floor lamp and other symphony segment lamps | 170 | Power, color, brightness, segments, presets, animations, saved effects (white needs a retest) | ✅ Tested on two lamps |
-| IOTBT curtain lights (for example `IOTBT437`) | 0xC2 (194) | Power, color, brightness, effects, pictures and GIFs, saved effects | 🧪 Tested by the curtain code's author; pre-release here |
-| Curtain lights with the same app protocol | 172, 173, 174, 179 | As above | ⚠️ Experimental, untested |
+| IOTBT curtain lights (for example `IOTBT437`, `IOTBT784`) | 0xC2 (194) | Power, color, brightness, effects, pictures and GIFs, saved effects | ✅ Confirmed on hardware |
+| Curtain lights with the same app protocol (20x20 grid) | 113, 123, 172, 173, 230, 247, 555, 569, 600, 610, 611, 612, 617, 625, 626, 627, 629, 640, 641, 651, 653, 654, 655, 665, 668, 669, 670, 671 | As above | ⚠️ Experimental, untested |
+| Curtain lights with other grid sizes (13x10 to 48x16) | 97, 111, 112, 117, 136, 137, 138, 199, 234, 235, 236, 516, 525, 570, 603, 606 | As above | ⚠️ Experimental; grids other than 20x20 are untested |
 
 Other lights named `IOTBT…` may use different commands. The name alone doesn't prove a light
 will work. Not sure what you have? Add it anyway, then
@@ -271,10 +272,11 @@ data:
 ### Curtain lights
 
 > [!NOTE]
-> Curtain support is new and in pre-release. It comes from Olliver Schinagl's work and was
-> tested on one `IOTBT437`, but not by this project's maintainer (no curtain here). Please
-> share what works, and what doesn't, in
-> [issue #2](https://github.com/NathanBland/ha-surplife-ble/issues/2).
+> Curtain support is new and in pre-release. It comes from Olliver Schinagl's work and product
+> `0xC2` (`194`) is confirmed on hardware (`IOTBT437`, `IOTBT784`), though not by this
+> project's maintainer (no curtain here). The other curtain product IDs and grid sizes other
+> than 20×20 come from the Surplife app's device table and are untested. Please share what
+> works, and what doesn't, in [issue #2](https://github.com/NathanBland/ha-surplife-ble/issues/2).
 
 A curtain gets four entities on one device:
 
@@ -313,8 +315,9 @@ confirmed, the rest are untested.
 - Every upload writes the curtain's flash memory, so the animation survives power cuts and
   plays without Bluetooth. Don't upload from a fast automation; use `play_animation` to
   restart what is stored.
-- At most 128 frames. A 128-frame upload takes about 30 seconds. With a weak Bluetooth link
-  the upload stops with an error such as `no reply to upload step 'content 98'` instead of
+- At most 128 frames at 20×20 (102,400 bytes total, so larger grids hold fewer frames, such
+  as 56 frames at 30×30). A 128-frame upload takes about 30 seconds. With a weak Bluetooth
+  link the upload stops with an error such as `no reply to upload step 'content 98'` instead of
   losing frames; move the adapter or proxy closer.
 - The preview is kept in memory and is empty after a restart until the next upload.
 - The `controller_side` and `flip` fields of `upload_animation` override the device option

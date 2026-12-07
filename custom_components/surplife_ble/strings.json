@@ -123,7 +123,7 @@
     },
     "upload_animation": {
       "name": "Upload animation",
-      "description": "Upload an image or animated GIF to the curtain and play it. The animation is stored in the curtain's flash memory (at most 128 frames of 20x20) and keeps playing without Bluetooth. Every upload writes the flash, so do not call this often.",
+      "description": "Upload an image or animated GIF to the curtain and play it. The animation is stored in the curtain's flash memory (102,400 bytes, up to 128 frames at 20x20 or 56 at 30x30) and keeps playing without Bluetooth. Every upload writes the flash, so do not call this often.",
       "fields": {
         "path": {
           "name": "File path",
@@ -155,11 +155,11 @@
         },
         "max_frames": {
           "name": "Maximum frames",
-          "description": "Fail if the animation has more frames than this. The curtain holds at most 128."
+          "description": "Fail if the animation has more frames than this. Defaults to the curtain's flash limit for its grid size (128 at 20x20, 56 at 30x30)."
         },
         "resample": {
           "name": "Resize filter",
-          "description": "How the picture is scaled down to 20x20."
+          "description": "How the picture is scaled down to the curtain's grid."
         }
       }
     },
@@ -215,11 +215,11 @@
         },
         "max_frames": {
           "name": "Max frames",
-          "description": "Curtain only: use at most this many frames of a GIF."
+          "description": "Curtain only: fail if the GIF has more frames than this. Defaults to the curtain's flash limit for its grid size (128 at 20x20, 56 at 30x30)."
         },
         "resample": {
           "name": "Resample",
-          "description": "Curtain only: how the picture is scaled to 20x20."
+          "description": "Curtain only: how the picture is scaled to the curtain's grid."
         }
       }
     },

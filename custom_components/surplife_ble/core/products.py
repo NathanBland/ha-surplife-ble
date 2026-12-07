@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .curtain_c2 import max_upload_frames
+
 TIER_SYMPHONY_E1 = "symphony-e1"
 TIER_RECOGNIZED = "recognized"
 
@@ -31,7 +33,10 @@ CURTAIN_C2_PRODUCT_ID = 0x00C2
 _REFERENCE_EXTENDED_IDS = frozenset({0xB6})
 
 # Retail names for products confirmed on hardware.
-_PRODUCT_NAMES = {170: "MIHEAL DX23012 floor lamp"}
+_PRODUCT_NAMES = {
+    170: "MIHEAL DX23012 floor lamp",
+    194: "IOTBT curtain lights",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +47,8 @@ class SurplifeProduct:
     category: str
     protocols: tuple[str, ...]
     state_protocols: tuple[str, ...]
+    external_flash: bool = False
+    grid_size: tuple[int, int] | None = None
 
     @property
     def supports_segments(self) -> bool:
@@ -209,12 +216,14 @@ PRODUCTS: dict[int, SurplifeProduct] = {
         "hc3",
         ("common", "common1_0", "common2_0", "curtainLightE2"),
         ("wifibleSymphonyCurtainLight",),
+        external_flash=True,
     ),
     173: SurplifeProduct(
         173,
         "hc3",
         ("common", "common1_0", "common2_0", "curtainLightE2"),
         ("wifibleSymphonyCurtainLight",),
+        external_flash=True,
     ),
     174: SurplifeProduct(
         174,
@@ -258,7 +267,84 @@ PRODUCTS: dict[int, SurplifeProduct] = {
     ),
     225: SurplifeProduct(225, "xdd", ("cct_xdd", "common"), ("wifibleCCTDrive",)),
     226: SurplifeProduct(226, "xdd", ("common",), ("wifibleCCTDrive",)),
+    # Fixed non-20x20 external_flash curtainLightE2 products from 60_surplife.js
+    # (curtainSize_*) and CurtainPhotoGalleryDao.getAnimationFormerListFlashInfo.
+    **{
+        pid: SurplifeProduct(
+            pid,
+            "hc3",
+            ("common", "common1_0", "common2_0", "curtainLightE2"),
+            ("wifibleSymphonyCurtainLight",),
+            external_flash=True,
+            grid_size=size,
+        )
+        for pid, size in (
+            (97, (13, 20)),
+            (111, (20, 28)),
+            (112, (30, 30)),
+            (117, (24, 24)),
+            (136, (15, 17)),
+            (137, (15, 19)),
+            (138, (15, 24)),
+            (199, (24, 22)),
+            (234, (13, 10)),
+            (235, (18, 12)),
+            (236, (30, 15)),
+            (516, (24, 22)),
+            (525, (24, 22)),
+            (570, (48, 16)),
+            (603, (48, 16)),
+            (606, (24, 24)),
+        )
+    },
+    # Additional 20x20 / dynamic-size external_flash curtainLightE2 products from 60_surplife.js
+    # (including 194 / 0x00C2, which curtain_product() marks CURTAIN_VERIFIED).
+    **{
+        pid: SurplifeProduct(
+            pid,
+            "hc3",
+            ("common", "common1_0", "common2_0", "curtainLightE2"),
+            ("wifibleSymphonyCurtainLight",),
+            external_flash=True,
+        )
+        for pid in (
+            113,
+            123,
+            194,
+            230,
+            247,
+            555,
+            569,
+            600,
+            610,
+            611,
+            612,
+            617,
+            625,
+            626,
+            627,
+            629,
+            640,
+            641,
+            651,
+            653,
+            654,
+            655,
+            665,
+            668,
+            669,
+            670,
+            671,
+        )
+    },
 }
+
+# Highest frame count any known curtain grid fits in 102,400 bytes (393 at 13x10).
+MAX_CURTAIN_FRAMES = max(
+    max_upload_frames(*(product.grid_size or (20, 20)))
+    for product in PRODUCTS.values()
+    if product.external_flash and "curtainLightE2" in product.protocols
+)
 
 
 def product_for(product_id: int | None) -> SurplifeProduct | None:
@@ -283,6 +369,28 @@ def curtain_product(product_id: int | None) -> str | None:
     if product_id == CURTAIN_C2_PRODUCT_ID:
         return CURTAIN_VERIFIED
     product = product_for(product_id)
-    if product is not None and "curtainLightE2" in product.protocols:
+    if (
+        product is not None
+        and product.external_flash
+        and "curtainLightE2" in product.protocols
+    ):
         return CURTAIN_EXPERIMENTAL
     return None
+
+
+def curtain_grid_size(product_id: int | None) -> tuple[int, int]:
+    """Return the (width, height) pixel matrix for a curtain product, defaulting to 20x20."""
+    product = product_for(product_id)
+    if product is not None and product.grid_size is not None:
+        return product.grid_size
+    return (20, 20)
+
+
+def curtain_ram_product(product_id: int | None) -> bool:
+    """True for curtainLightE2 products without external_flash (174, 179)."""
+    product = product_for(product_id)
+    return (
+        product is not None
+        and not product.external_flash
+        and "curtainLightE2" in product.protocols
+    )

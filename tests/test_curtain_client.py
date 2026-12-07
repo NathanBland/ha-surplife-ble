@@ -296,3 +296,26 @@ async def test_calibration_applies_to_uploads_but_not_to_effects_or_playback() -
     assert fake.payloads[-1] == bytes.fromhex("e002000a5064")
     await client.play_animation(1, 50, 100)
     assert fake.payloads[-1] == bytes.fromhex("e20901326400")
+
+
+@pytest.mark.asyncio
+async def test_connect_acquires_mtu() -> None:
+    fake = FakeCurtain()
+    client = LightClient(_Device(), client_factory=lambda _d: fake)  # type: ignore[arg-type]
+    assert fake.mtu_acquired is False
+    await client.connect()
+    assert fake.mtu_acquired is True
+    assert fake.mtu_size == 512
+
+
+@pytest.mark.asyncio
+async def test_send_inner_segments_oversized_magichome2_when_mtu_unknown() -> None:
+    fake = FakeCurtain()
+    client = LightClient(_Device(), client_factory=lambda _d: fake)  # type: ignore[arg-type]
+    await client.connect()
+    fake.mtu_size = 23
+    payload = bytes(range(256)) + bytes(100)
+    assert client._max_frame_length() is None
+    await client._send_inner(payload, "magichome2", note="oversized", command_family=0x0B)
+    assert len(fake.writes) > 1
+    assert fake.payloads[-1] == payload

@@ -110,8 +110,10 @@ async def test_unknown_product_raises_an_issue_and_removal_clears_it(
         "product_id": "0x7777",
         "version": "BT.5F.7777.0B",
     }
-    # A known product (170) clears it.
+    # A known product (170, or 194 for 0x00C2 curtain) clears it.
     coordinator.async_set_ble_device(BLE_DEVICE, _advert(170))
+    assert _issue(hass, "unsupported_product", entry) is None
+    coordinator.async_set_ble_device(BLE_DEVICE, _advert(0x00C2))
     assert _issue(hass, "unsupported_product", entry) is None
 
     coordinator.async_set_ble_device(BLE_DEVICE, _advert(0x7777))

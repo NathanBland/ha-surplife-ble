@@ -138,11 +138,10 @@ upload_animation:
       selector:
         boolean:
     max_frames:
-      default: 128
       selector:
         number:
           min: 1
-          max: 128
+          max: 393
           mode: box
     resample:
       default: box
@@ -228,7 +227,7 @@ save_effect:
       selector:
         number:
           min: 1
-          max: 128
+          max: 393
           mode: box
     resample:
       selector:

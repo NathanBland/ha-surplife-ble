@@ -25,8 +25,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .animations import AnimationCommand
-from .curtain_c2 import CONTROLLER_SIDES, MAX_UPLOAD_FRAMES
+from .curtain_c2 import CONTROLLER_SIDES
 from .pixels import PIXEL_MODES, PixelCommand
+from .products import MAX_CURTAIN_FRAMES
 
 RGB = tuple[int, int, int]
 
@@ -158,7 +159,7 @@ class FrameOptions:
     speed: int = 50
     brightness: int = 100
     mode: int = 1
-    max_frames: int = MAX_UPLOAD_FRAMES
+    max_frames: int | None = None  # None: the curtain's grid limit
     resample: str = "box"
     controller_side: str | None = None  # None: the device's option
     flip: bool | None = None  # None: the device's option
@@ -185,13 +186,17 @@ class FrameOptions:
         resample = params.get("resample", "box")
         if resample not in RESAMPLE_FILTERS:
             raise LibraryError(f"resample must be one of {', '.join(RESAMPLE_FILTERS)}")
+        raw_max = params.get("max_frames")
+        max_frames = (
+            None
+            if raw_max is None
+            else _byte(raw_max, "max_frames", 1, MAX_CURTAIN_FRAMES)
+        )
         return cls(
             speed=_byte(params.get("speed", 50), "speed", 1, 100),
             brightness=_byte(params.get("brightness", 100), "brightness", 1, 100),
             mode=_byte(params.get("mode", 1), "mode"),
-            max_frames=_byte(
-                params.get("max_frames", MAX_UPLOAD_FRAMES), "max_frames", 1, MAX_UPLOAD_FRAMES
-            ),
+            max_frames=max_frames,
             resample=resample,
             controller_side=side,
             flip=flip,

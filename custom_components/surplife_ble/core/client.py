@@ -30,6 +30,7 @@ from .models import (
     rgb_state_matches,
 )
 from .pixels import PixelCommand, stretch
+from .products import curtain_grid_size as product_curtain_grid_size
 from .protocol import (
     CURTAIN_C2_CODEC,
     IOTBT_COMMAND_FAMILY,
@@ -183,6 +184,7 @@ class LightClient:
             await client.connect()
         self._profile = self._build_profile()
         self._write_characteristic = self._choose_write_characteristic(self._profile)
+        await self.acquire_mtu()
 
     def mark_disconnected(self, client: Any | None = None) -> None:
         """Clear state that belongs to the previous BLE connection."""
@@ -355,12 +357,12 @@ class LightClient:
         await self._start_notifications()
         sequence = self._sequence.next()
         max_frame = self._max_frame_length()
-        if transport == "magichome2" and max_frame is not None:
+        if transport == "magichome2" and (max_frame is not None or len(payload) >= 255):
             frames = segment_magichome(
                 payload,
                 sequence,
                 command_family=command_family,
-                max_frame_length=max_frame,
+                max_frame_length=max_frame or 255,
             )
         else:
             frames = [
@@ -678,7 +680,13 @@ class LightClient:
 
     def _reconcile_animation(self, state: LightState | None) -> None:
         """Keep the remembered animation in step with what the lamp reports."""
-        if self._animation is None or state is None or state.raw_hex == "":
+        if state is None or state.raw_hex == "":
+            return
+        if self._pixels is not None and (
+            state.animation_model is not None or bool(state.white)
+        ):
+            self._pixels = None
+        if self._animation is None:
             return
         if state.animation_model != self._animation.model:
             # The lamp left the animation (another app, a remote, a power cycle).
@@ -1202,6 +1210,8 @@ class LightClient:
                 )
             elif self.state and self.state.white:
                 await self.set_white(brightness)
+            elif self._pixels is not None:
+                await self.set_pixels(replace(self._pixels, brightness=brightness))
             elif self._segments is not None:
                 await self.set_segments(self._segments, brightness=brightness)
             else:
@@ -1359,7 +1369,7 @@ class LightClient:
 
     async def upload_steps(
         self,
-        steps: list[curtain_c2.UploadStep],
+        steps: Sequence[curtain_c2.UploadStep],
         *,
         ack_timeout: float = 4.0,
         progress: Callable[[str], None] | None = None,
@@ -1389,18 +1399,29 @@ class LightClient:
             else:
                 await self._drain_upload_replies(0.05, report)
 
+    @property
+    def curtain_grid_size(self) -> tuple[int, int]:
+        """Pixel matrix dimensions for this curtain (width, height)."""
+        product_id = self.resolution.product_id if self.resolution is not None else None
+        return product_curtain_grid_size(product_id)
+
     async def upload_frames(
         self,
         frames: list[list[tuple[int, int, int]]],
         *,
         ack_timeout: float = 4.0,
         progress: Callable[[str], None] | None = None,
+        steps: Sequence[curtain_c2.UploadStep] | None = None,
     ) -> None:
-        """Upload buffer-order 20 x 20 frames (at most 128) to the device flash.
+        """Upload buffer-order frames to the device flash.
 
         The color calibration of this client is applied to every pixel.
         """
-        steps = curtain_c2.build_upload(frames, self.curtain_calibration)
+        if steps is None:
+            width, height = self.curtain_grid_size
+            steps = curtain_c2.build_upload(
+                frames, self.curtain_calibration, width=width, height=height
+            )
         await self.upload_steps(steps, ack_timeout=ack_timeout, progress=progress)
 
     async def upload_curtain_animation(
@@ -1411,10 +1432,11 @@ class LightClient:
         speed: int = 50,
         brightness: int = 100,
         ack_timeout: float = 4.0,
+        steps: Sequence[curtain_c2.UploadStep] | None = None,
     ) -> None:
         """Upload frames to flash, then play them. For a resolved curtain only."""
         self._require_curtain()
-        await self.upload_frames(frames, ack_timeout=ack_timeout)
+        await self.upload_frames(frames, ack_timeout=ack_timeout, steps=steps)
         await self.play_animation(mode, speed, brightness)
 
     async def _drain_upload_replies(

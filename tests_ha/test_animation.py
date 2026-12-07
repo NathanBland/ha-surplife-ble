@@ -26,6 +26,8 @@ def _png() -> bytes:
 def test_decode_rejects_an_out_of_range_frame_limit() -> None:
     with pytest.raises(AnimationError):
         animation.decode_animation(_png(), max_frames=0)
+    with pytest.raises(AnimationError, match="between 1 and 56"):
+        animation.decode_animation(_png(), max_frames=57, width=30, height=30)
 
 
 def test_reading_a_directory_is_an_animation_error(tmp_path: Path) -> None:
