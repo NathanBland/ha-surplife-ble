@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -21,17 +22,38 @@ async def async_get_config_entry_diagnostics(
     return async_redact_data(_diagnostics(entry), TO_REDACT)
 
 
+def _entry_info(entry: SurplifeConfigEntry) -> dict[str, Any]:
+    return {
+        "title": entry.title,
+        "unique_id": entry.unique_id,
+        "address": entry.data.get(CONF_ADDRESS),
+        "version": entry.version,
+        "options": dict(entry.options),
+    }
+
+
+def _without_address(text: str | None, address: str | None) -> str | None:
+    """Drop the light's MAC from a message (setup errors name it)."""
+    if not text or not address:
+        return text
+    return re.sub(re.escape(address), "**REDACTED**", text, flags=re.IGNORECASE)
+
+
 def _diagnostics(entry: SurplifeConfigEntry) -> dict[str, Any]:
-    coordinator = entry.runtime_data.coordinator
+    runtime_data = getattr(entry, "runtime_data", None)
+    if runtime_data is None:
+        # Setup hasn't finished (often: the light isn't reachable yet), so there is
+        # no coordinator to read. Say why instead of failing the download.
+        return {
+            "entry": _entry_info(entry),
+            "setup_state": entry.state.value,
+            "setup_error": _without_address(entry.reason, entry.data.get(CONF_ADDRESS)),
+        }
+    coordinator = runtime_data.coordinator
     state = coordinator.data
     return {
-        "entry": {
-            "title": entry.title,
-            "unique_id": entry.unique_id,
-            "address": coordinator.address,
-            "version": entry.version,
-            "options": dict(entry.options),
-        },
+        "entry": _entry_info(entry),
+        "setup_state": entry.state.value,
         "connection_mode": "persistent" if coordinator.keep_connected else "on_demand",
         "disconnect_delay": coordinator.disconnect_delay,
         "idle_poll_interval": coordinator.idle_poll_minutes,
@@ -51,6 +73,8 @@ def _diagnostics(entry: SurplifeConfigEntry) -> dict[str, Any]:
             "effect": state.effect if state else None,
             "play_mode": state.play_mode if state else None,
             "speed": state.speed if state else None,
+            "segment_mode": state.segment_mode if state else None,
+            "pixel_mode": state.pixel_mode if state else None,
         },
         "curtain": coordinator.is_curtain,
         "advertisement": {

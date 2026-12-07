@@ -251,3 +251,55 @@ async def test_unreadable_state_gives_a_clear_error(ha: SimpleNamespace, tmp_pat
     with pytest.raises(HomeAssistantError) as err:
         await light.async_turn_on(rgb_color=(255, 0, 0))
     assert err.value.translation_key == "control_locked"
+
+
+# Captured from product 170 on 2026-12-07: a two-step playlist, then red, green
+# and blue on the remote (all three gave this same frame).
+PLAYLIST_STATE = bytes.fromhex("ea810100aa0923600350f0006464006405001dffffffff01000000")
+REMOTE_COLOR_STATE = bytes.fromhex("ea810100aa0923256e50f000643b000005001dffffffff01000000")
+
+
+async def _report(coordinator: object, fake: object, light: object, frame: bytes) -> None:
+    fake.state = frame  # type: ignore[attr-defined]
+    coordinator.data = await coordinator._async_update_data()  # type: ignore[attr-defined]
+    light._async_update_attrs()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_unnamed_drawing_and_playlist_show_no_effect(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    coordinator, fake, light = await segment_light(ha, tmp_path)
+    await call(light, ha, "set_pixels", colors=my_diy_points(), mode="static")
+    await _report(coordinator, fake, light, SCRIBBLE_STATE)
+    assert light._attr_effect is None
+    assert light._attr_rgb_color is None
+    assert light._attr_effect_list
+
+    await call(light, ha, "play_playlist", steps=[{"effect": "Christmas 1", "duration": 5}])
+    await _report(coordinator, fake, light, PLAYLIST_STATE)
+    assert coordinator.client.resolution.codec == "iotbt-ea81"
+    assert not any("0x60" in note for note in coordinator.client.resolution.notes)
+    assert light._attr_effect is None
+    assert light._attr_rgb_color is None
+
+
+@pytest.mark.asyncio
+async def test_remote_color_clears_the_painted_effect_and_color(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    coordinator, fake, light = await segment_light(ha, tmp_path)
+    await light.async_turn_on(effect="Rainbow")
+    await _report(
+        coordinator,
+        fake,
+        light,
+        bytes.fromhex("ea810100aa0923240150f0786464006405001dffffffff01000000"),
+    )
+    assert light._attr_effect == "Rainbow"
+
+    await _report(coordinator, fake, light, REMOTE_COLOR_STATE)
+    assert light._attr_effect == "off"
+    # The remote's color isn't in the frame; bytes 11-13 still hold HA's last one.
+    assert light._attr_rgb_color is None
+    assert light._attr_is_on is True

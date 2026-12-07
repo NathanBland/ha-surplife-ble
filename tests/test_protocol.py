@@ -599,6 +599,27 @@ def test_iotbt_remote_solid_color_is_not_white() -> None:
     assert state.white == 0
     assert state.animation_model is None
     assert state.pixel_mode is None
+    assert state.segment_mode == "remote_color"
+    # The frame doesn't carry the remote's color, so none is made up.
+    assert state.rgb is None
+
+
+@pytest.mark.parametrize(
+    ("frame", "mode", "has_color"),
+    [
+        ("ea810100aa0923240150f0786464006405001dffffffff01000000", "color", True),
+        ("ea810100aa0923254b28f0006464006405001dffffffff01000000", "animation", True),
+        ("ea810100aa0923256f32f0006464006405001dffffffff01000000", "white", True),
+        ("ea810100aa0923660128f0006464006405001dffffffff01000000", "pixels", False),
+        ("ea810100aa0923600350f0006464006405001dffffffff01000000", "playlist", False),
+        ("ea810100aa0923610350f0006464006405001dffffffff01000000", "unknown", False),
+    ],
+)
+def test_iotbt_segment_modes(frame: str, mode: str, has_color: bool) -> None:
+    state = parse_state(bytes.fromhex(frame))
+    assert state is not None
+    assert state.segment_mode == mode
+    assert (state.rgb is not None) is has_color
 
 
 def test_unknown_mode_on_a_segment_lamp_keeps_control() -> None:

@@ -329,18 +329,22 @@ and 101/102 appear in every list.
   and bytes 11–13 = the first color as packed hue/saturation plus value. Example for
   Breathe at speed 20 with first color (255, 0, 80): `ea810100aa0923250914f0aae464...`.
 - White mode also uses byte 7 = `0x25`, but with byte 8 = `0x6f`.
-- Byte 7 values seen on product 170 (2026-12-06):
+- Byte 7 values seen on product 170 (2026-12-06 and 2026-12-07):
 
   | Byte 7 | Byte 8 | Set by | Meaning |
   |---|---|---|---|
   | `0x24` | — | E1 03, app or remote | Solid or per-segment color |
   | `0x25` | model 1–102 | E1 01 | Built-in animation or scene |
   | `0x25` | `0x6f` | white command | White |
-  | `0x25` | `0x6e` | the remote's solid colors | Solid color; bytes 11–13 don't hold it (a green lamp read hue 0) |
-  | `0x66` | `0x05` after play mode 4 | E1 04 | Pixel drawing ("Scribble"); byte 8 looks like play mode + 1 |
+  | `0x25` | `0x6e` | the remote's solid colors | Solid color, not reported: red, green and blue gave the same frame, and bytes 11–13 kept the last color sent over Bluetooth |
+  | `0x66` | play mode + 1 | E1 04 | Pixel drawing ("Scribble"): `01` static, `02` flowing, `05` twinkling stars breathe |
+  | `0x60` | changes per step (`03`, `01`) | E1 02 | Playlist; byte 9 also changed per step (`50`, `32`). Byte 8's meaning is unknown |
 
   Frames: Scribble `ea810100aa0923660528f0006464006405001dffffffff01000000`; remote solid
-  color `ea810100aa0923256e28f0006464000005001dffffffff01000000`. Before 0.4.0b5 any byte 7
+  color `ea810100aa0923256e28f0006464000005001dffffffff01000000`; playlist
+  `ea810100aa0923600350f0006464006405001dffffffff01000000`. Since 0.4.0b6, Home Assistant
+  shows no color for the remote, Scribble and playlist modes, because the frame doesn't
+  carry one. Before 0.4.0b5 any byte 7
   other than `0x24`/`0x25` locked Home Assistant out of the lamp. Segment lamps (product
   170 and the rest of the symphony E1 family) now stay controllable in any mode.
 - The state does not report the animation's brightness.

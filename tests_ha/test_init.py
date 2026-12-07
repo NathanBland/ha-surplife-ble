@@ -82,6 +82,22 @@ async def test_diagnostics_leave_out_the_address_and_name(
     assert data["state"]["power"] is not None
 
 
+async def test_diagnostics_work_while_setup_waits_for_the_light(
+    hass: HomeAssistant, entry: MockConfigEntry, ble_route: dict, lamp: object
+) -> None:
+    ble_route["connectable"] = None
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(data)
+    assert ADDRESS not in text and ADDRESS.lower() not in text
+    assert "Floor lamp" not in text
+    assert data["setup_state"] == ConfigEntryState.SETUP_RETRY.value
+    assert "**REDACTED**" in data["setup_error"]
+    assert "state" not in data
+
+
 async def test_bluetooth_callbacks_and_option_updates_reach_the_coordinator(
     hass: HomeAssistant, entry: MockConfigEntry, ble_route: dict, lamp: object
 ) -> None:

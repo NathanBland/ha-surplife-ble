@@ -136,6 +136,11 @@ class LightState:
     animation_model: int | None = None
     # Segment lamps: EA 81 byte 8 while a pixel drawing (E1 04) plays, if one does.
     pixel_mode: int | None = None
+    # Segment lamps: what the EA 81 frame says the lamp shows: "color", "animation",
+    # "white", "remote_color" (picked on the remote; the color isn't reported),
+    # "pixels", "playlist" or "unknown" (a mode set by the app this integration
+    # doesn't know).
+    segment_mode: str | None = None
     # IOTBT curtain only: EA 81 byte 7 mode, the built-in effect ID in scene mode, the
     # DIY play mode, and the speed in scene or DIY mode.
     mode: int | None = None
