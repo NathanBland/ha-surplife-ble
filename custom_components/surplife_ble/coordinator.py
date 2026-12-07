@@ -33,7 +33,6 @@ from .const import (
     CONF_IDLE_POLL_INTERVAL,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
-    DOMAIN,
     EVENT_EXTERNAL_CHANGE,
     EXTERNAL_CHANGED,
     EXTERNAL_TURNED_OFF,
@@ -111,6 +110,12 @@ _PROBE_BACKOFF_MAX_SECONDS = 300.0
 # it, not something the lamp sent on its own, so they are not treated as pushes.
 _PUSH_QUIET_SECONDS = 1.0
 
+
+def _failure_reason(err: BaseException) -> str:
+    """Describe a failed poll; a timeout's own message is empty."""
+    if isinstance(err, TimeoutError) and not str(err):
+        return "the light did not answer in time"
+    return str(err) or type(err).__name__
 
 class ConnectionFailed(UpdateFailed):
     """Connecting to the device failed or took too long."""
@@ -669,11 +674,11 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         The lamp reports the new state, not what changed it, so a press of its
         button, a remote and the Surplife app all look the same.
         """
-        from homeassistant.helpers import device_registry as dr
+        from .device import async_get_light_device
 
         for listener in list(self._external_listeners):
             listener(kind)
-        device = dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, self.address)})
+        device = async_get_light_device(self.hass, self.address, self.config_entry.entry_id)
         if device is not None:
             self.hass.bus.async_fire(EVENT_EXTERNAL_CHANGE, {"device_id": device.id, "type": kind})
 
@@ -741,12 +746,13 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             )
             return replace(self.data, assumed=True)
 
+        reason = _failure_reason(err)
         if self._was_available:
-            _LOGGER.warning("Surplife BLE device %s is unavailable: %s", self.address, err)
+            _LOGGER.warning("Surplife BLE device %s is unavailable: %s", self.address, reason)
             self._was_available = False
         if isinstance(err, UpdateFailed):
             raise err
-        raise UpdateFailed(str(err) or type(err).__name__) from err
+        raise UpdateFailed(reason) from err
 
     async def _async_run_command(
         self, method: str, *args: Any, _timeout: float | None = None, **kwargs: Any

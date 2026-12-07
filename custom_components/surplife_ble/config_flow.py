@@ -52,6 +52,7 @@ from .core import curtain_c2
 from .core.advert import SERVICE_DATA_PREFIX, parse_service_data
 from .core.calibration import CalibrationError, ColorCalibration
 from .core.products import product_for
+from .device import async_get_light_device
 
 # Service data UUID prefix advertised by IOTBT/Surplife BLE lights.
 # Devices may use 00005a00, 00005a02, etc. — match by prefix.
@@ -118,7 +119,7 @@ def _async_move_to_address(hass: HomeAssistant, entry: ConfigEntry, address: str
                 entity.entity_id, new_unique_id=address + entity.unique_id[len(old) :]
             )
     devices = dr.async_get(hass)
-    if device := devices.async_get_device(identifiers={(DOMAIN, old)}):
+    if device := async_get_light_device(hass, old, entry.entry_id):
         devices.async_update_device(
             device.id,
             new_identifiers={(DOMAIN, address)},

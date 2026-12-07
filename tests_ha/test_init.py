@@ -132,3 +132,25 @@ async def test_bluetooth_callbacks_and_option_updates_reach_the_coordinator(
     await hass.async_block_till_done()
     assert coordinator._disconnect_delay == 0
     assert coordinator._idle_poll_minutes == 7
+
+
+async def test_device_lookup_uses_the_newer_registry_call_when_present(
+    hass: HomeAssistant, entry: MockConfigEntry, ble_route: dict, lamp: Any
+) -> None:
+    from custom_components.surplife_ble.device import async_get_light_device
+
+    await setup(hass, entry)
+    registry = dr.async_get(hass)
+    light = registry.async_get_device(identifiers={(DOMAIN, ADDRESS)})
+    assert light is not None
+    assert async_get_light_device(hass, ADDRESS, entry.entry_id) == light
+
+    calls: list[tuple[tuple[str, str], str]] = []
+
+    def by_identifier(identifier: tuple[str, str], config_entry_id: str) -> dr.DeviceEntry:
+        calls.append((identifier, config_entry_id))
+        return light
+
+    with patch.object(registry, "async_get_device_by_identifier", by_identifier, create=True):
+        assert async_get_light_device(hass, ADDRESS, entry.entry_id) is light
+    assert calls == [((DOMAIN, ADDRESS), entry.entry_id)]
