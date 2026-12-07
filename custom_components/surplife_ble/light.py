@@ -312,15 +312,27 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             ]
             animation_name = self.coordinator.animation_name()
             segments = client.segments if client else None
+            pixels = self.coordinator.pixels
             if is_white:
-                effect = None
+                effect = EFFECT_OFF
             elif animation_name is not None:
                 effect = animation_name
-            elif (pixels := self.coordinator.pixels) is not None:
+            elif pixels is not None and pixels.name is not None:
                 effect = pixels.name
+            elif state.segment_mode in ("pixels", "playlist", "unknown"):
+                # Something plays, but not an effect from the list (an unsaved
+                # drawing, a playlist or a mode set in the app): don't claim "off".
+                effect = None
+            elif state.segment_mode == "remote_color":
+                # The remote replaced whatever HA last painted.
+                effect = EFFECT_OFF
             else:
-                effect = matching_preset(segments) or self._matching_saved_segments(segments)
-            self._attr_effect = effect or EFFECT_OFF
+                effect = (
+                    matching_preset(segments)
+                    or self._matching_saved_segments(segments)
+                    or EFFECT_OFF
+                )
+            self._attr_effect = effect
         else:
             self._attr_supported_features = LightEntityFeature(0)
             self._attr_effect_list = None

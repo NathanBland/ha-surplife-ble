@@ -36,12 +36,24 @@ IOTBT_POS_WHITE_BRIGHTNESS = 15
 IOTBT_COLOR_MODE = 0x24
 IOTBT_WHITE_MODE = 0x25
 IOTBT_WHITE_SUB_MODE = 0x6F
-# Byte 7 is 0x25 for both white and animations. Byte 8 then holds the
-# sub-mode: 0x6F for white, or the running E1 01 animation model.
-# Byte 7 is 0x66 while an E1 04 pixel drawing ("Scribble") plays; byte 8 then
-# appears to be the drawing's play mode plus one (seen once: 05 for mode 4).
+# Byte 7 is 0x25 for white, animations and the remote's solid colors. Byte 8
+# then holds the sub-mode: 0x6F for white, 0x6E for a color picked on the remote
+# (the frame doesn't carry that color: bytes 11-13 keep the last one set over
+# Bluetooth), or the running E1 01 animation model.
+IOTBT_REMOTE_COLOR_SUB_MODE = 0x6E
+# Byte 7 is 0x66 while an E1 04 pixel drawing ("Scribble") plays; byte 8 is then
+# the drawing's play mode plus one (01 static, 02 flowing, 05 twinkling stars
+# breathe, confirmed on product 170).
 IOTBT_PIXEL_MODE = 0x66
-IOTBT_KNOWN_MODES = (IOTBT_COLOR_MODE, IOTBT_WHITE_MODE, IOTBT_PIXEL_MODE)
+# Byte 7 is 0x60 while an E1 02 playlist plays. Byte 8 changes with each step;
+# its meaning isn't known yet.
+IOTBT_PLAYLIST_MODE = 0x60
+IOTBT_KNOWN_MODES = (
+    IOTBT_COLOR_MODE,
+    IOTBT_WHITE_MODE,
+    IOTBT_PIXEL_MODE,
+    IOTBT_PLAYLIST_MODE,
+)
 IOTBT_POS_SUB_MODE = 8
 IOTBT_ANIMATION_MODELS = range(1, 103)
 
@@ -266,6 +278,24 @@ def classify_packet(packet: bytes) -> tuple[ProtocolResolution, bytes, str] | No
     return None
 
 
+def _iotbt_segment_mode(state: bytes, animating: bool, is_white_mode: bool) -> str:
+    """Name what a segment lamp's EA 81 frame says it is showing."""
+    mode = state[IOTBT_POS_COLOR_WHITE_MODE]
+    if mode == IOTBT_COLOR_MODE:
+        return "color"
+    if animating:
+        return "animation"
+    if is_white_mode:
+        return "white"
+    if mode == IOTBT_WHITE_MODE and state[IOTBT_POS_SUB_MODE] == IOTBT_REMOTE_COLOR_SUB_MODE:
+        return "remote_color"
+    if mode == IOTBT_PIXEL_MODE:
+        return "pixels"
+    if mode == IOTBT_PLAYLIST_MODE:
+        return "playlist"
+    return "unknown"
+
+
 def parse_state(packet: bytes) -> LightState | None:
     """Normalize a supported state response."""
     classified = classify_packet(packet)
@@ -321,9 +351,18 @@ def parse_state(packet: bytes) -> LightState | None:
                 clamp(state[IOTBT_POS_WHITE_BRIGHTNESS], 0, 100) if is_white_mode else 0
             )
             brightness_percent = white_percent if is_white_mode else value * 100
+            segment_mode = _iotbt_segment_mode(state, animating, is_white_mode)
+            # Bytes 11-13 only hold the color while the lamp shows one HA can read.
+            # Anywhere else they keep the last color sent over Bluetooth, which
+            # would be stale, so the color is left unknown.
+            color_known = segment_mode in ("color", "animation", "white")
             return LightState(
                 power=state[IOTBT_POS_POWER] == POWER_ON,
-                rgb=(round(red_f * 255), round(green_f * 255), round(blue_f * 255)),
+                rgb=(
+                    (round(red_f * 255), round(green_f * 255), round(blue_f * 255))
+                    if color_known
+                    else None
+                ),
                 brightness=round(brightness_percent * 255 / 100),
                 white=round(white_percent * 255 / 100),
                 model_num=None,
@@ -337,6 +376,7 @@ def parse_state(packet: bytes) -> LightState | None:
                     if state[IOTBT_POS_COLOR_WHITE_MODE] == IOTBT_PIXEL_MODE
                     else None
                 ),
+                segment_mode=segment_mode,
             )
         hue = clamp(state[11], 0, 180) * 2 / 360
         saturation = clamp(state[12], 0, 100) / 100

@@ -197,7 +197,9 @@ drawing static, flowing, twinkling, winking or accumulating. Save a drawing with
 
 **Modes set from the app or remote.** If the lamp reports a mode the integration doesn't
 know yet (for example a music mode picked in the Surplife app), Home Assistant keeps
-control and shows the last color it read. If a light from an unknown product reports a
+control. The lamp doesn't report a color picked on its remote, so Home Assistant shows the
+light as on with no color until you set one from Home Assistant. While a playlist or an
+unsaved drawing plays, the effect is empty rather than "off". If a light from an unknown product reports a
 state it can't read, commands are refused with a message asking you to switch the light
 to a color or scene first.
 
