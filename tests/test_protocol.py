@@ -572,3 +572,63 @@ def test_e1_color_pixel_and_playlist_builders_reject_bad_input() -> None:
         iotbt_e1_playlist([(step + bytes(256), 5)])
     with pytest.raises(ValueError):
         iotbt_e1_playlist([(step, 0)])
+
+
+# Captured from product 170 on 2026-12-06.
+IOTBT_SCRIBBLE = bytes.fromhex("ea810100aa0923660528f0006464006405001dffffffff01000000")
+IOTBT_REMOTE_SOLID = bytes.fromhex("ea810100aa0923256e28f0006464000005001dffffffff01000000")
+
+
+def test_iotbt_scribble_state_keeps_control() -> None:
+    classified = classify_packet(IOTBT_SCRIBBLE)
+    assert classified is not None
+    resolution, _inner, _framing = classified
+    assert resolution.codec == "iotbt-ea81"
+    assert "segments" in resolution.capabilities
+    state = parse_state(IOTBT_SCRIBBLE)
+    assert state is not None
+    assert state.power is True
+    assert state.pixel_mode == 0x05
+    assert state.animation_model is None
+    assert state.white == 0
+
+
+def test_iotbt_remote_solid_color_is_not_white() -> None:
+    state = parse_state(IOTBT_REMOTE_SOLID)
+    assert state is not None
+    assert state.white == 0
+    assert state.animation_model is None
+    assert state.pixel_mode is None
+
+
+def test_unknown_mode_on_a_segment_lamp_keeps_control() -> None:
+    packet = bytearray(IOTBT_SCRIBBLE)
+    packet[7] = 0x61
+    packet[11:14] = b"\xff\xff\xff"  # values out of range in an unknown mode
+    classified = classify_packet(bytes(packet))
+    assert classified is not None
+    resolution, _inner, _framing = classified
+    assert resolution.codec == "iotbt-ea81"
+    assert "segments" in resolution.capabilities
+    assert any("0x61" in note for note in resolution.notes)
+    state = parse_state(bytes(packet))
+    assert state is not None
+    assert state.pixel_mode is None
+
+
+def test_unknown_mode_on_an_unknown_product_stays_locked() -> None:
+    packet = bytearray(IOTBT_SCRIBBLE)
+    packet[4] = 0xFE  # not in the product table
+    packet[7] = 0x61
+    classified = classify_packet(bytes(packet))
+    assert classified is not None
+    assert classified[0].codec == "unresolved-ea81"
+
+
+def test_scribble_mode_on_an_unknown_product_is_recognized() -> None:
+    packet = bytearray(IOTBT_SCRIBBLE)
+    packet[4] = 0xFE
+    classified = classify_packet(bytes(packet))
+    assert classified is not None
+    assert classified[0].codec == "iotbt-ea81"
+    assert "segments" not in classified[0].capabilities

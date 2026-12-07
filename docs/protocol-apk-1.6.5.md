@@ -329,5 +329,19 @@ and 101/102 appear in every list.
   and bytes 11–13 = the first color as packed hue/saturation plus value. Example for
   Breathe at speed 20 with first color (255, 0, 80): `ea810100aa0923250914f0aae464...`.
 - White mode also uses byte 7 = `0x25`, but with byte 8 = `0x6f`.
+- Byte 7 values seen on product 170 (2026-12-06):
+
+  | Byte 7 | Byte 8 | Set by | Meaning |
+  |---|---|---|---|
+  | `0x24` | — | E1 03, app or remote | Solid or per-segment color |
+  | `0x25` | model 1–102 | E1 01 | Built-in animation or scene |
+  | `0x25` | `0x6f` | white command | White |
+  | `0x25` | `0x6e` | the remote's solid colors | Solid color; bytes 11–13 don't hold it (a green lamp read hue 0) |
+  | `0x66` | `0x05` after play mode 4 | E1 04 | Pixel drawing ("Scribble"); byte 8 looks like play mode + 1 |
+
+  Frames: Scribble `ea810100aa0923660528f0006464006405001dffffffff01000000`; remote solid
+  color `ea810100aa0923256e28f0006464000005001dffffffff01000000`. Before 0.4.0b5 any byte 7
+  other than `0x24`/`0x25` locked Home Assistant out of the lamp. Segment lamps (product
+  170 and the rest of the symphony E1 family) now stay controllable in any mode.
 - The state does not report the animation's brightness.
 - The lamp resumes the animation after power off/on.

@@ -38,3 +38,12 @@ def command_error(err: BaseException) -> HomeAssistantError:
     if isinstance(err, ValueError):
         return invalid("invalid_request", str(err), error=err)
     return failed(err)
+
+
+def locked(err: BaseException) -> HomeAssistantError:
+    """The light reported a state the integration doesn't recognize."""
+    return HomeAssistantError(
+        str(err),
+        translation_domain=DOMAIN,
+        translation_key="control_locked",
+    )

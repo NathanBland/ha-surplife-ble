@@ -97,6 +97,10 @@ def _uuid_is(uuid: str, short: str) -> bool:
     return compact == short.lower() or compact.startswith(f"0000{short.lower()}")
 
 
+class ControlLocked(RuntimeError):
+    """The light's state frame isn't recognized, so commands aren't sent."""
+
+
 class LightClient:
     """One BLE light connection and its resolved transport/protocol state."""
 
@@ -682,9 +686,8 @@ class LightClient:
         """Keep the remembered animation in step with what the lamp reports."""
         if state is None or state.raw_hex == "":
             return
-        if self._pixels is not None and (
-            state.animation_model is not None or bool(state.white)
-        ):
+        if self._pixels is not None and state.pixel_mode is None:
+            # The lamp left the drawing (an animation, white, a color, a remote mode).
             self._pixels = None
         if self._animation is None:
             return
@@ -708,9 +711,9 @@ class LightClient:
         if self.resolution is None or self._probe_frame is None or not self.resolution.repeatable:
             raise RuntimeError("control requires a repeatable state response from this connection")
         if self.resolution.codec == "unresolved-ea81":
-            raise RuntimeError(
-                "control remains locked until the IOTBT Telink or segment "
-                "command family is resolved"
+            raise ControlLocked(
+                "this light reported a state this integration doesn't recognize, so "
+                "control is locked"
             )
         return self.resolution, self._probe_frame
 

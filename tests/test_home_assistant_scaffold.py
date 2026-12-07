@@ -46,6 +46,16 @@ def test_services_yaml_matches_service_strings() -> None:
             assert f"    {field}:" in services_yaml
 
 
+def test_services_yaml_max_frames_matches_the_largest_curtain_limit() -> None:
+    from custom_components.surplife_ble.core.products import MAX_CURTAIN_FRAMES
+
+    services_yaml = (INTEGRATION / "services.yaml").read_text(encoding="utf-8")
+    blocks = services_yaml.split("\n    max_frames:")[1:]
+    assert len(blocks) == 2  # upload_animation and save_effect
+    for block in blocks:
+        assert f"max: {MAX_CURTAIN_FRAMES}\n" in block.split("\n    resample:")[0]
+
+
 def _raised_translation_keys() -> set[str]:
     """Translation keys the integration raises, through errors.invalid() or keywords."""
     keys: set[str] = set()

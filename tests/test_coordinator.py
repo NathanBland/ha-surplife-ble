@@ -18,6 +18,7 @@ def _clear_coordinator_module() -> Any:
     yield
     sys.modules.pop("custom_components.surplife_ble.coordinator", None)
     sys.modules.pop("custom_components.surplife_ble.issues", None)
+    sys.modules.pop("custom_components.surplife_ble.errors", None)
 
 
 def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -30,6 +31,18 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
     helpers = ModuleType("homeassistant.helpers")
     update_coordinator = ModuleType("homeassistant.helpers.update_coordinator")
     issue_registry = ModuleType("homeassistant.helpers.issue_registry")
+    exceptions = ModuleType("homeassistant.exceptions")
+
+    class HomeAssistantError(Exception):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args)
+            self.translation_key = kwargs.get("translation_key")
+
+    class ServiceValidationError(HomeAssistantError):
+        pass
+
+    exceptions.HomeAssistantError = HomeAssistantError  # type: ignore[attr-defined]
+    exceptions.ServiceValidationError = ServiceValidationError  # type: ignore[attr-defined]
     issue_registry.IssueSeverity = SimpleNamespace(WARNING="warning")  # type: ignore[attr-defined]
     issue_registry.issues = {}  # type: ignore[attr-defined]
     issue_registry.async_create_issue = (  # type: ignore[attr-defined]
@@ -92,6 +105,7 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
     homeassistant.config_entries = config_entries  # type: ignore[attr-defined]
     homeassistant.const = const  # type: ignore[attr-defined]
     homeassistant.core = core  # type: ignore[attr-defined]
+    homeassistant.exceptions = exceptions  # type: ignore[attr-defined]
     homeassistant.helpers = helpers  # type: ignore[attr-defined]
     helpers.update_coordinator = update_coordinator  # type: ignore[attr-defined]
     helpers.issue_registry = issue_registry  # type: ignore[attr-defined]
@@ -106,9 +120,11 @@ def _load_coordinator(monkeypatch: pytest.MonkeyPatch) -> Any:
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.update_coordinator": update_coordinator,
         "homeassistant.helpers.issue_registry": issue_registry,
+        "homeassistant.exceptions": exceptions,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
     sys.modules.pop("custom_components.surplife_ble.coordinator", None)
+    sys.modules.pop("custom_components.surplife_ble.errors", None)
     return importlib.import_module("custom_components.surplife_ble.coordinator")
 
 

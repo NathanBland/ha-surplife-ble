@@ -134,6 +134,8 @@ class LightState:
     segments: tuple[tuple[int, int, int], ...] | None = None
     # Built-in animation model the lamp reports running (E1 01), if any.
     animation_model: int | None = None
+    # Segment lamps: EA 81 byte 8 while a pixel drawing (E1 04) plays, if one does.
+    pixel_mode: int | None = None
     # IOTBT curtain only: EA 81 byte 7 mode, the built-in effect ID in scene mode, the
     # DIY play mode, and the speed in scene or DIY mode.
     mode: int | None = None

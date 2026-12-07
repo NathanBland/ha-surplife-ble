@@ -205,3 +205,49 @@ async def test_set_brightness_keeps_pixels_and_poll_clears_on_white(
     fake.state = bytes.fromhex("ea810100aa0923256f32f0006464006405001dffffffff01000000")
     await coordinator.client.query_state(response_timeout=0.5)
     assert coordinator.client.pixels is None
+
+
+SCRIBBLE_STATE = bytes.fromhex("ea810100aa0923660528f0006464006405001dffffffff01000000")
+
+
+@pytest.mark.asyncio
+async def test_drawing_state_keeps_control_and_saves(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    coordinator, fake, light = await segment_light(ha, tmp_path)
+    await call(
+        light, ha, "set_pixels", colors=my_diy_points(), mode="twinkling_stars_breathe"
+    )
+    # The lamp reports the drawing with byte 7 = 0x66 (seen on hardware).
+    fake.state = SCRIBBLE_STATE
+    await coordinator.client.query_state(response_timeout=0.5)
+    assert coordinator.client.resolution.codec == "iotbt-ea81"
+    assert coordinator.client.pixels is not None
+    light._async_update_attrs()
+    assert light._attr_effect_list
+
+    await call(light, ha, "save_effect", name="Christmas Twinkle")
+    light._async_update_attrs()
+    assert "Christmas Twinkle" in light._attr_effect_list
+
+    # Still controllable: a plain color goes out and the drawing is forgotten.
+    fake.writes.clear()
+    await light.async_turn_on(rgb_color=(0, 255, 0))
+    assert sent_e1(fake, 0x03)
+    fake.state = bytes.fromhex("ea810100aa0923240150f0786464006405001dffffffff01000000")
+    await coordinator.client.query_state(response_timeout=0.5)
+    assert coordinator.client.pixels is None
+
+
+@pytest.mark.asyncio
+async def test_unreadable_state_gives_a_clear_error(ha: SimpleNamespace, tmp_path: Path) -> None:
+    coordinator, fake, light = await segment_light(ha, tmp_path)
+    unknown = bytearray(SCRIBBLE_STATE)
+    unknown[4] = 0xFE  # an unknown product in an unknown mode
+    unknown[7] = 0x61
+    fake.state = bytes(unknown)
+    await coordinator.client.query_state(response_timeout=0.5)
+    assert coordinator.client.resolution.codec == "unresolved-ea81"
+    with pytest.raises(HomeAssistantError) as err:
+        await light.async_turn_on(rgb_color=(255, 0, 0))
+    assert err.value.translation_key == "control_locked"
