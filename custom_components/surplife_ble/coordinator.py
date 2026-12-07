@@ -33,7 +33,6 @@ from .const import (
     CONF_IDLE_POLL_INTERVAL,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
-    DOMAIN,
     EVENT_EXTERNAL_CHANGE,
     EXTERNAL_CHANGED,
     EXTERNAL_TURNED_OFF,
@@ -669,11 +668,11 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         The lamp reports the new state, not what changed it, so a press of its
         button, a remote and the Surplife app all look the same.
         """
-        from homeassistant.helpers import device_registry as dr
+        from .device import async_get_light_device
 
         for listener in list(self._external_listeners):
             listener(kind)
-        device = dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, self.address)})
+        device = async_get_light_device(self.hass, self.address, self.config_entry.entry_id)
         if device is not None:
             self.hass.bus.async_fire(EVENT_EXTERNAL_CHANGE, {"device_id": device.id, "type": kind})
 
