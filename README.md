@@ -195,6 +195,12 @@ It gives each LED point its own color (black points stay off), and the lamp can 
 drawing static, flowing, twinkling, winking or accumulating. Save a drawing with
 [`save_effect`](#saved-effects).
 
+**Modes set from the app or remote.** If the lamp reports a mode the integration doesn't
+know yet (for example a music mode picked in the Surplife app), Home Assistant keeps
+control and shows the last color it read. If a light from an unknown product reports a
+state it can't read, commands are refused with a message asking you to switch the light
+to a color or scene first.
+
 **Playlists.** [`play_playlist`](#actions-reference) works like the app's **Playlist** page. It
 sends a list of scenes and animations, each with a duration, and the lamp cycles through them
 by itself, so Home Assistant doesn't need to stay connected.
@@ -315,8 +321,9 @@ confirmed, the rest are untested.
 - Every upload writes the curtain's flash memory, so the animation survives power cuts and
   plays without Bluetooth. Don't upload from a fast automation; use `play_animation` to
   restart what is stored.
-- At most 128 frames at 20×20 (102,400 bytes total, so larger grids hold fewer frames, such
-  as 56 frames at 30×30). A 128-frame upload takes about 30 seconds. With a weak Bluetooth
+- The flash holds 102,400 bytes: 128 frames at 20×20. Larger grids hold fewer frames (56
+  at 30×30) and smaller ones more (up to 393 at 13×10), though only 20×20 has been
+  tested on hardware. A 128-frame upload takes about 30 seconds. With a weak Bluetooth
   link the upload stops with an error such as `no reply to upload step 'content 98'` instead of
   losing frames; move the adapter or proxy closer.
 - The preview is kept in memory and is empty after a restart until the next upload.

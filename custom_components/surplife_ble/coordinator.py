@@ -51,7 +51,7 @@ from .core.animations import (
     animation_named,
 )
 from .core.calibration import IDENTITY, CalibrationError, ColorCalibration
-from .core.client import LightClient
+from .core.client import ControlLocked, LightClient
 from .core.library import FrameOptions, upload_digest
 from .core.models import LightState, apply_assumed_rgb, rgb_state_matches
 from .core.moods import mood_named
@@ -60,6 +60,7 @@ from .core.presets import preset_colors
 from .core.products import curtain_grid_size as product_curtain_grid_size
 from .core.products import product_for
 from .core.protocol import IOTBT_PIXEL_POINTS
+from .errors import locked
 from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
 
 if TYPE_CHECKING:
@@ -775,6 +776,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             kwargs["_timeout"] = _timeout
         try:
             return await self._async_locked_command(method, *args, _retry=_retry, **kwargs)
+        except ControlLocked as err:
+            raise locked(err) from err
         finally:
             self._end_operation()
 

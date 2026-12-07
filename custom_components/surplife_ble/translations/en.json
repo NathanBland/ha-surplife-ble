@@ -350,6 +350,9 @@
     }
   },
   "exceptions": {
+    "control_locked": {
+      "message": "The light reported a state this integration doesn't recognize, so it won't send commands. Switch the light to a color or scene with its remote or the Surplife app, then try again. If this keeps happening, please open an issue with the light's diagnostics."
+    },
     "command_failed": {
       "message": "The light didn't carry out the command: {error}"
     },

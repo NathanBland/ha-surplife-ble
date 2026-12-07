@@ -38,6 +38,10 @@ IOTBT_WHITE_MODE = 0x25
 IOTBT_WHITE_SUB_MODE = 0x6F
 # Byte 7 is 0x25 for both white and animations. Byte 8 then holds the
 # sub-mode: 0x6F for white, or the running E1 01 animation model.
+# Byte 7 is 0x66 while an E1 04 pixel drawing ("Scribble") plays; byte 8 then
+# appears to be the drawing's play mode plus one (seen once: 05 for mode 4).
+IOTBT_PIXEL_MODE = 0x66
+IOTBT_KNOWN_MODES = (IOTBT_COLOR_MODE, IOTBT_WHITE_MODE, IOTBT_PIXEL_MODE)
 IOTBT_POS_SUB_MODE = 8
 IOTBT_ANIMATION_MODELS = range(1, 103)
 
@@ -136,6 +140,26 @@ def probe_frames(sequence_start: int = 1) -> list[ProbeFrame]:
     return frames
 
 
+def _is_iotbt_state(candidate: bytes) -> bool:
+    """True for the DX23012-style EA 81 state frame.
+
+    A known symphony segment lamp stays recognized in any mode, so a mode set by the
+    app or remote (a pixel drawing, a music mode) doesn't lock Home Assistant out.
+    Other products must show a known mode byte and plausible color values.
+    """
+    if len(candidate) < 27 or candidate[5] != 0x09:
+        return False
+    if is_symphony_e1_product(candidate[4]):
+        return True
+    packed_hs = candidate[IOTBT_POS_HUE] << 8 | candidate[IOTBT_POS_SATURATION]
+    return (
+        candidate[IOTBT_POS_COLOR_WHITE_MODE] in IOTBT_KNOWN_MODES
+        and packed_hs >> 7 < 360
+        and (candidate[IOTBT_POS_SATURATION] & 0x7F) <= 100
+        and candidate[IOTBT_POS_BRIGHTNESS] <= 100
+    )
+
+
 def classify_packet(packet: bytes) -> tuple[ProtocolResolution, bytes, str] | None:
     """Classify raw or wrapped state data without trusting vendor names."""
     for candidate, framing in candidate_payloads(packet):
@@ -165,19 +189,7 @@ def classify_packet(packet: bytes) -> tuple[ProtocolResolution, bytes, str] | No
                 codec = "extended-custom"
                 confidence = 0.95
                 capabilities.update({"rgb", "brightness", "candidate-white"})
-            elif (
-                len(candidate) >= 27
-                and candidate[5] == 0x09
-                and candidate[IOTBT_POS_COLOR_WHITE_MODE]
-                in (IOTBT_COLOR_MODE, IOTBT_WHITE_MODE)
-                and (
-                    (candidate[IOTBT_POS_HUE] << 8 | candidate[IOTBT_POS_SATURATION])
-                    >> 7
-                )
-                < 360
-                and (candidate[IOTBT_POS_SATURATION] & 0x7F) <= 100
-                and candidate[IOTBT_POS_BRIGHTNESS] <= 100
-            ):
+            elif _is_iotbt_state(candidate):
                 model_num = None
                 firmware = None
                 codec = "iotbt-ea81"
@@ -186,6 +198,12 @@ def classify_packet(packet: bytes) -> tuple[ProtocolResolution, bytes, str] | No
                 notes.append(
                     "IOTBT EA 81 layout matches the verified DX23012 state signature."
                 )
+                mode = candidate[IOTBT_POS_COLOR_WHITE_MODE]
+                if mode not in IOTBT_KNOWN_MODES:
+                    notes.append(
+                        f"Unrecognized mode byte {mode:#04x} (set by the app or remote); "
+                        "control stays available."
+                    )
                 if is_symphony_e1_product(layout_byte):
                     capabilities.add("segments")
             else:
@@ -314,6 +332,11 @@ def parse_state(packet: bytes) -> LightState | None:
                 raw_hex=state.hex(),
                 product_id=state[4],
                 animation_model=state[IOTBT_POS_SUB_MODE] if animating else None,
+                pixel_mode=(
+                    state[IOTBT_POS_SUB_MODE]
+                    if state[IOTBT_POS_COLOR_WHITE_MODE] == IOTBT_PIXEL_MODE
+                    else None
+                ),
             )
         hue = clamp(state[11], 0, 180) * 2 / 360
         saturation = clamp(state[12], 0, 100) / 100
