@@ -111,6 +111,12 @@ _PROBE_BACKOFF_MAX_SECONDS = 300.0
 _PUSH_QUIET_SECONDS = 1.0
 
 
+def _failure_reason(err: BaseException) -> str:
+    """Describe a failed poll; a timeout's own message is empty."""
+    if isinstance(err, TimeoutError) and not str(err):
+        return "the light did not answer in time"
+    return str(err) or type(err).__name__
+
 class ConnectionFailed(UpdateFailed):
     """Connecting to the device failed or took too long."""
 
@@ -740,12 +746,13 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             )
             return replace(self.data, assumed=True)
 
+        reason = _failure_reason(err)
         if self._was_available:
-            _LOGGER.warning("Surplife BLE device %s is unavailable: %s", self.address, err)
+            _LOGGER.warning("Surplife BLE device %s is unavailable: %s", self.address, reason)
             self._was_available = False
         if isinstance(err, UpdateFailed):
             raise err
-        raise UpdateFailed(str(err) or type(err).__name__) from err
+        raise UpdateFailed(reason) from err
 
     async def _async_run_command(
         self, method: str, *args: Any, _timeout: float | None = None, **kwargs: Any

@@ -322,6 +322,20 @@ async def test_bleak_error_clears_cache_and_reconnects(
 
 
 @pytest.mark.asyncio
+async def test_a_timeout_is_reported_with_a_readable_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module, coordinator, client = _polling_coordinator(monkeypatch)
+    warnings: list[tuple[object, ...]] = []
+    monkeypatch.setattr(module._LOGGER, "warning", lambda *args: warnings.append(args))
+    coordinator._was_available = True
+    client.error = TimeoutError()
+    with pytest.raises(module.UpdateFailed, match="did not answer in time"):
+        await coordinator._async_update_data()
+    assert warnings[-1][-1] == "the light did not answer in time"
+
+
+@pytest.mark.asyncio
 async def test_unresolved_device_is_not_probed_on_every_poll(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
