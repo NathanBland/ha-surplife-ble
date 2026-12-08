@@ -132,6 +132,7 @@ UPLOAD_ANIMATION_SCHEMA = {
         vol.Coerce(int), vol.Range(min=1, max=MAX_CURTAIN_FRAMES)
     ),
     vol.Optional(ATTR_RESAMPLE, default="box"): vol.In(["nearest", "box", "lanczos"]),
+    vol.Optional(ATTR_FORCE_UPLOAD, default=False): cv.boolean,
 }
 
 SAVE_EFFECT_SCHEMA = {
@@ -463,6 +464,7 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             flip=kwargs.get(ATTR_FLIP),
             max_frames=kwargs.get(ATTR_MAX_FRAMES),
             resample=kwargs[ATTR_RESAMPLE],
+            force_upload=kwargs[ATTR_FORCE_UPLOAD],
         )
 
     async def async_play_animation(self, **kwargs: Any) -> None:

@@ -319,3 +319,33 @@ async def test_send_inner_segments_oversized_magichome2_when_mtu_unknown() -> No
     await client._send_inner(payload, "magichome2", note="oversized", command_family=0x0B)
     assert len(fake.writes) > 1
     assert fake.payloads[-1] == payload
+
+
+class _AckedWriteCurtain(FakeCurtain):
+    def __init__(self) -> None:
+        super().__init__()
+        self.services[0].characteristics[1].properties = ["write", "write-without-response"]
+        self.write_calls: list[tuple[str, bytes, bool | None]] = []
+
+    async def write_gatt_char(self, uuid: str, data: bytes, response: bool | None = None) -> None:
+        self.write_calls.append((uuid, bytes(data), response))
+        await super().write_gatt_char(uuid, data, response=response)
+
+
+@pytest.mark.asyncio
+async def test_send_frames_uses_write_with_response_for_multi_segment_payloads() -> None:
+    fake = _AckedWriteCurtain()
+    client = await resolved(fake)
+    fake.write_calls.clear()
+    await client.play_animation(1, 50, 100)
+    assert len(fake.write_calls) == 1
+    assert fake.write_calls[0][2] is False
+
+    fake.write_calls.clear()
+    varied = [(i % 256, (i * 7) % 256, (i * 13) % 256) for i in range(400)]
+    await client.upload_curtain_animation([varied], mode=1, speed=50, brightness=100)
+    segmented_writes = [call for call in fake.write_calls if call[1][0] == 0x40]
+    single_writes = [call for call in fake.write_calls if call[1][0] == 0x00]
+    assert len(segmented_writes) > 1
+    assert all(response is True for _uuid, _data, response in segmented_writes)
+    assert all(response is False for _uuid, _data, response in single_writes)

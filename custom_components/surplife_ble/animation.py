@@ -245,6 +245,17 @@ def _grid_size(coordinator: SurplifeCoordinator) -> tuple[int, int]:
     return (curtain_c2.GRID, curtain_c2.GRID)
 
 
+async def _async_prepare_upload(
+    coordinator: SurplifeCoordinator,
+    frames: list[list[curtain_c2.RGB]],
+) -> tuple[list[curtain_c2.UploadStep] | None, str]:
+    """Build upload steps off the event loop when supported and compute the digest."""
+    if callable(getattr(type(coordinator), "async_build_upload", None)):
+        steps = await coordinator.async_build_upload(frames)
+        return steps, upload_digest(step.payload for step in steps)
+    return None, coordinator.upload_digest(frames)
+
+
 async def async_upload(
     hass: HomeAssistant,
     coordinator: SurplifeCoordinator,
@@ -257,11 +268,13 @@ async def async_upload(
     flip: bool | None = None,
     max_frames: int | None = None,
     resample: str = "box",
+    force_upload: bool = False,
 ) -> int:
     """Decode ``source``, upload it to the curtain's flash and play it. Returns the frame count.
 
-    ``controller_side`` and ``flip`` default to the orientation options of the config entry.
-    A value given here overrides the option for this call.
+    Skips writing flash when the exact same upload digest is already stored unless
+    ``force_upload`` is True. ``controller_side`` and ``flip`` default to the orientation
+    options of the config entry. A value given here overrides the option for this call.
 
     Raises :class:`AnimationError` with a clear message if the device is not a curtain,
     the animation has too many frames, or the device says it is too big.
@@ -284,14 +297,22 @@ async def async_upload(
         )
     )
     try:
-        await coordinator.async_upload_animation(
-            decoded.frames,
-            mode=mode,
-            speed=speed,
-            brightness_percent=brightness,
-            title=source.name,
-            preview_png=decoded.preview_png,
-        )
+        library = getattr(coordinator, "library", None)
+        steps, digest = await _async_prepare_upload(coordinator, decoded.frames)
+        if force_upload or library is None or digest != library.flash_digest:
+            await coordinator.async_upload_animation(
+                decoded.frames,
+                mode=mode,
+                speed=speed,
+                brightness_percent=brightness,
+                title=source.name,
+                preview_png=decoded.preview_png,
+                steps=steps,
+            )
+        else:
+            await coordinator.async_play_animation(mode, speed, brightness)
+            coordinator.set_preview(source.name, decoded.preview_png)
+            coordinator.async_update_listeners()
     except (curtain_c2.CurtainUploadError, RuntimeError, ValueError, OSError, TimeoutError) as err:
         raise command_error(err) from err
     # Kept so save_effect can store what is playing now.
@@ -376,12 +397,7 @@ async def async_play_saved(
         )
     )
     try:
-        steps: list[curtain_c2.UploadStep] | None = None
-        if callable(getattr(type(coordinator), "async_build_upload", None)):
-            steps = await coordinator.async_build_upload(decoded.frames)
-            digest = upload_digest(step.payload for step in steps)
-        else:
-            digest = coordinator.upload_digest(decoded.frames)
+        steps, digest = await _async_prepare_upload(coordinator, decoded.frames)
         upload = force_upload or digest != library.flash_digest
         if upload:
             await coordinator.async_upload_animation(

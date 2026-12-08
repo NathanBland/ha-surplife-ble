@@ -160,6 +160,10 @@
         "resample": {
           "name": "Resize filter",
           "description": "How the picture is scaled down to the curtain's grid."
+        },
+        "force_upload": {
+          "name": "Force upload",
+          "description": "Upload the picture even if Home Assistant thinks it is already in the curtain's flash, for example after the app uploaded something else. Takes about 30 seconds and writes the flash."
         }
       }
     },
