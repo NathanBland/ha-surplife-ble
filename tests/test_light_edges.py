@@ -57,6 +57,23 @@ async def test_attributes_follow_the_strip_profile_and_flags(ha: SimpleNamespace
 
 
 @pytest.mark.asyncio
+async def test_the_color_is_shown_at_full_strength(ha: SimpleNamespace) -> None:
+    coordinator, _fake = await make_dx23012(ha)
+    light = ha.light.SurplifeLight(coordinator, FakeEntry())
+    # The lamp reports blue at 59 % as (0, 0, 150); brightness is separate.
+    coordinator.data.rgb = (0, 0, 150)
+    coordinator.data.white = 0
+    light._async_update_attrs()
+    assert light._attr_rgb_color == (0, 0, 255)
+    coordinator.data.rgb = (0, 0, 0)
+    light._async_update_attrs()
+    assert light._attr_rgb_color == (0, 0, 0)
+    coordinator.data.rgb = None
+    light._async_update_attrs()
+    assert light._attr_rgb_color is None
+
+
+@pytest.mark.asyncio
 async def test_an_unknown_curtain_product_gets_a_generic_model(ha: SimpleNamespace) -> None:
     coordinator, _fake = await make_curtain(ha)
     light = ha.light.SurplifeLight(coordinator, FakeEntry())

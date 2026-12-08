@@ -282,7 +282,13 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             return
         self._attr_is_on = state.power
         self._attr_brightness = state.brightness
-        self._attr_rgb_color = state.rgb
+        # The lamp keeps its color with the brightness built in. Home Assistant wants
+        # the color at full strength, with brightness kept separately.
+        rgb = state.rgb
+        if rgb is not None and max(rgb) > 0:
+            peak = max(rgb)
+            rgb = cast(tuple[int, int, int], tuple(round(part * 255 / peak) for part in rgb))
+        self._attr_rgb_color = rgb
         # White mode is indicated by white > 0 (the IOTBT codec sets white=0
         # in color mode). RGB may be non-zero in white mode since HSV is still
         # computed, so we rely on the white field as the authoritative signal.
