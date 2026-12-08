@@ -431,17 +431,21 @@ class LightClient:
         *,
         note: str,
         gap: float = 0.02,
+        prefer_response: bool | None = None,
     ) -> None:
         """Write already-framed bytes to FF01 (never to the OTA FF11 channel)."""
         if not self.connected:
             await self.connect()
         target = self._ff01()
+        segmented = len(frames) > 1
+        use_response = segmented if prefer_response is None else prefer_response
         for index, frame in enumerate(frames):
             await self._write(
                 frame,
                 characteristic=target,
-                framing="magichome2",
+                framing="magichome2" if not segmented else f"magichome2:segment-{index}",
                 note=f"{note} [{index + 1}/{len(frames)}]",
+                prefer_response=use_response,
             )
             if gap and index + 1 < len(frames):
                 await asyncio.sleep(gap)
@@ -1388,6 +1392,7 @@ class LightClient:
         *,
         ack_timeout: float = 4.0,
         progress: Callable[[str], None] | None = None,
+        step_retries: int = 2,
     ) -> None:
         """Send prepared upload steps (``EA 01``..``EA 04``) and check the device replies.
 
@@ -1396,23 +1401,40 @@ class LightClient:
 
         An acked step is not followed by the next one until its reply arrives. For a
         content frame that is ``EA 03 <u16 index> <status>`` with the index of the frame
-        just sent, so the device is never sent more than one frame at a time. Raises
-        :class:`curtain_c2.CurtainUploadError` if an acked step gets no matching reply
-        within ``ack_timeout`` seconds or any reply has a non-zero status (status 2 means
-        the upload is too big for the device).
+        just sent, so the device is never sent more than one frame at a time. Timed-out
+        acked steps are retried up to ``step_retries`` times with a fresh sequence byte.
+        Raises :class:`curtain_c2.CurtainUploadError` if an acked step still gets no
+        matching reply within ``ack_timeout`` seconds or any reply has a non-zero status
+        (status 2 means the upload is too big for the device).
         """
+        if step_retries < 0:
+            raise ValueError("step_retries cannot be negative")
         report = progress or (lambda _line: None)
         await self._ensure_ff02()
         self._flush_notifications()
         for step in steps:
-            segments = self._curtain_frames(step.payload, curtain_c2.CMD_UPLOAD)
             preview = step.payload[:16].hex() + ("..." if len(step.payload) > 16 else "")
-            report(f"{step.name}: {len(step.payload)} B in {len(segments)} frame(s) {preview}")
-            await self.send_frames(segments, note=f"curtain upload {step.name}")
-            if step.acked:
-                await self._wait_upload_ack(step, ack_timeout, report)
+            for attempt in range(step_retries + 1):
+                segments = self._curtain_frames(step.payload, curtain_c2.CMD_UPLOAD)
+                if attempt == 0:
+                    report(
+                        f"{step.name}: {len(step.payload)} B in {len(segments)} frame(s) {preview}"
+                    )
+                else:
+                    report(
+                        f"  retrying '{step.name}' ({attempt}/{step_retries}) "
+                        f"after {ack_timeout:g}s"
+                    )
+                await self.send_frames(segments, note=f"curtain upload {step.name}")
+                if not step.acked:
+                    await self._drain_upload_replies(0.05, report)
+                    break
+                if await self._wait_upload_ack(step, ack_timeout, report):
+                    break
             else:
-                await self._drain_upload_replies(0.05, report)
+                raise curtain_c2.CurtainUploadError(
+                    f"no reply to upload step '{step.name}' within {ack_timeout:g}s"
+                )
 
     @property
     def curtain_grid_size(self) -> tuple[int, int]:
@@ -1427,6 +1449,7 @@ class LightClient:
         ack_timeout: float = 4.0,
         progress: Callable[[str], None] | None = None,
         steps: Sequence[curtain_c2.UploadStep] | None = None,
+        step_retries: int = 2,
     ) -> None:
         """Upload buffer-order frames to the device flash.
 
@@ -1437,7 +1460,12 @@ class LightClient:
             steps = curtain_c2.build_upload(
                 frames, self.curtain_calibration, width=width, height=height
             )
-        await self.upload_steps(steps, ack_timeout=ack_timeout, progress=progress)
+        await self.upload_steps(
+            steps,
+            ack_timeout=ack_timeout,
+            progress=progress,
+            step_retries=step_retries,
+        )
 
     async def upload_curtain_animation(
         self,
@@ -1448,10 +1476,16 @@ class LightClient:
         brightness: int = 100,
         ack_timeout: float = 4.0,
         steps: Sequence[curtain_c2.UploadStep] | None = None,
+        step_retries: int = 2,
     ) -> None:
         """Upload frames to flash, then play them. For a resolved curtain only."""
         self._require_curtain()
-        await self.upload_frames(frames, ack_timeout=ack_timeout, steps=steps)
+        await self.upload_frames(
+            frames,
+            ack_timeout=ack_timeout,
+            steps=steps,
+            step_retries=step_retries,
+        )
         await self.play_animation(mode, speed, brightness)
 
     async def _drain_upload_replies(
@@ -1468,11 +1502,12 @@ class LightClient:
         step: curtain_c2.UploadStep,
         wait_seconds: float,
         report: Callable[[str], None],
-    ) -> None:
+    ) -> bool:
         """Wait for the reply to ``step``: ``EA <step> <status>``, or ``EA 03 <index> <status>``.
 
         A reply for another content frame does not count as the ack: it is logged and the
         wait continues until the deadline. A non-zero status in any reply is an error.
+        Returns True when the expected reply arrives, False on timeout.
         """
         expected = step.payload[1]
         expected_index = int.from_bytes(step.payload[2:4], "big") if expected == 3 else None
@@ -1488,15 +1523,13 @@ class LightClient:
             curtain_c2.check_upload_reply(reply)
             if reply.step == expected and reply.index == expected_index:
                 report(f"  reply: EA {reply.step:02x} status {reply.status:#04x}")
-                return
+                return True
             report(
                 f"  ignoring reply EA {reply.step:02x}"
                 + (f" for frame {reply.index}" if reply.index is not None else "")
                 + f" while waiting for '{step.name}'"
             )
-        raise curtain_c2.CurtainUploadError(
-            f"no reply to upload step '{step.name}' within {wait_seconds:g}s"
-        )
+        return False
 
 
     async def replay(

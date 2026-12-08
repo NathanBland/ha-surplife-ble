@@ -233,6 +233,7 @@ async def test_service_schemas_validate_ranges_and_fill_defaults(ha: SimpleNames
         "speed": 50,
         "brightness": 100,
         "resample": "box",
+        "force_upload": False,
     }
     # No default for orientation or max_frames: missing means use device/grid defaults.
     assert "controller_side" not in schema({"path": "/config/a.gif"})
@@ -522,8 +523,14 @@ async def test_upload_animation_missing_content_ack_names_the_frame(
     monkeypatch.setattr(coordinator.client, "upload_curtain_animation", quick)
     with pytest.raises(HomeAssistantError, match="no reply to upload step 'content 1'"):
         await call_upload(light, ha, path=str(path))
-    # The sender stops at the unacknowledged frame instead of sending the rest.
-    assert [payload[:2].hex() for payload in fake.payloads] == ["ea01", "ea02", "ea03"]
+    # The sender retries the unacknowledged frame and stops without sending the rest.
+    assert [payload[:2].hex() for payload in fake.payloads] == [
+        "ea01",
+        "ea02",
+        "ea03",
+        "ea03",
+        "ea03",
+    ]
     assert coordinator.animation_title is None
 
 
@@ -1551,3 +1558,49 @@ async def test_smaller_grid_allows_more_than_128_frames(
     monkeypatch.setattr(coordinator.client, "upload_curtain_animation", capture_upload)
     await call_upload(light, ha, path=str(path))
     assert uploaded_counts == [130]
+
+
+@pytest.mark.asyncio
+async def test_upload_animation_and_screen_skip_flash_write_when_digest_matches(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    from custom_components.surplife_ble.library import EffectLibrary
+
+    hass = FakeHass(allowed=(str(tmp_path),), config_dir=str(tmp_path / "config"))
+    coordinator, fake = await make_curtain(ha, hass)
+    coordinator.library = EffectLibrary(hass, "entry-dedup")
+    light = ha.light.SurplifeLight(coordinator, FakeEntry())
+    screen = ha.media_player.SurplifeScreen(coordinator)
+    path = gif(tmp_path / "anim.gif", [(255, 0, 0), (0, 0, 255)])
+
+    await call_upload(light, ha, path=str(path), speed=50)
+    assert [payload[:2].hex() for payload in fake.payloads] == [
+        "ea01",
+        "ea02",
+        "ea03",
+        "ea03",
+        "ea04",
+        "e209",
+    ]
+
+    fake.payloads.clear()
+    await call_upload(light, ha, path=str(path), speed=25)
+    assert [payload[:2].hex() for payload in fake.payloads] == ["e209"]
+    assert fake.payloads[0][3] == 25
+    assert coordinator.last_upload is not None
+    assert coordinator.last_upload[2].speed == 25
+
+    fake.payloads.clear()
+    await screen.async_play_media("url", str(path))
+    assert [payload[:2].hex() for payload in fake.payloads] == ["e209"]
+
+    fake.payloads.clear()
+    await call_upload(light, ha, path=str(path), speed=50, force_upload=True)
+    assert [payload[:2].hex() for payload in fake.payloads] == [
+        "ea01",
+        "ea02",
+        "ea03",
+        "ea03",
+        "ea04",
+        "e209",
+    ]

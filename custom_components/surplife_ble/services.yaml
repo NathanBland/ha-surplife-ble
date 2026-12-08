@@ -151,6 +151,10 @@ upload_animation:
             - nearest
             - box
             - lanczos
+    force_upload:
+      default: false
+      selector:
+        boolean:
 
 play_animation:
   target:

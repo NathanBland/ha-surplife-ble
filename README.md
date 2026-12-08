@@ -320,9 +320,12 @@ confirmed, the rest are untested.
 - The curtain never reports its color or brightness, so Home Assistant shows the last values
   it sent and marks the state as assumed. Power, effect and animation state are read back.
 - The curtain is RGB only; it has no white channel.
-- Every upload writes the curtain's flash memory, so the animation survives power cuts and
-  plays without Bluetooth. Don't upload from a fast automation; use `play_animation` to
-  restart what is stored.
+- Every new upload writes the curtain's flash memory, so the animation survives power cuts and
+  plays without Bluetooth. `upload_animation` and the Screen (`media_player.play_media`) skip
+  rewriting flash when Home Assistant knows the exact same picture is already stored unless
+  `force_upload: true` is set (for example after uploading from the Surplife app). Don't
+  upload different pictures from a fast automation; use `play_animation` to restart what is
+  stored.
 - The flash holds 102,400 bytes: 128 frames at 20×20. Larger grids hold fewer frames (56
   at 30×30) and smaller ones more (up to 393 at 13×10), though only 20×20 has been
   tested on hardware. A 128-frame upload takes about 30 seconds. With a weak Bluetooth
@@ -484,7 +487,7 @@ with a description.
 | `surplife_ble.save_effect` | Segment lamps, curtains | Save the current look, or a curtain picture (`source`), under `name`. |
 | `surplife_ble.play_effect` | Segment lamps, curtains | Play a saved effect; `force_upload` re-uploads a curtain picture. |
 | `surplife_ble.delete_effect` | Segment lamps, curtains | Delete a saved effect. |
-| `surplife_ble.upload_animation` | Curtains | Upload a picture or GIF (`path` or `url`) once, with `speed`, `brightness`, `mode`, `controller_side`, `flip`, `max_frames` and `resample`. |
+| `surplife_ble.upload_animation` | Curtains | Upload a picture or GIF (`path` or `url`) unless already in flash (or `force_upload: true`), with `speed`, `brightness`, `mode`, `controller_side`, `flip`, `max_frames` and `resample`. |
 | `surplife_ble.play_animation` | Curtains | Play what is stored in the curtain, with `mode`, `speed` and `brightness`. |
 
 ## Options

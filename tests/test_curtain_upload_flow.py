@@ -110,7 +110,7 @@ async def test_a_missing_content_ack_raises_with_the_frame_index() -> None:
     fake._reply = drop_frame_3  # type: ignore[method-assign]
     with pytest.raises(curtain_c2.CurtainUploadError, match="no reply to upload step 'content 3'"):
         await client.upload_frames(frames, ack_timeout=0.1)
-    assert fake.content_writes() == [1, 2, 3]  # frames 4 and 5 and the end are never sent
+    assert fake.content_writes() == [1, 2, 3, 3, 3]  # frame 3 retried twice; 4, 5 and end not sent
     assert "ea04" not in fake.sent()
 
 
@@ -138,7 +138,7 @@ async def test_a_reply_for_another_index_is_not_the_ack() -> None:
         await client.upload_frames(
             [curtain_c2.solid_frame(RED)] * 2, ack_timeout=0.1, progress=lines.append
         )
-    assert fake.content_writes() == [1]
+    assert fake.content_writes() == [1, 1, 1]
     assert any(
         "ignoring reply EA 03 for frame 2 while waiting for 'content 1'" in line for line in lines
     )
@@ -196,3 +196,37 @@ async def test_a_full_upload_with_acks_for_every_frame_still_works() -> None:
     assert fake.content_writes() == list(range(1, 129))
     assert fake.sent()[-1] == "ea04"
     assert sum(1 for line in lines if line == "  reply: EA 03 status 0x00") == 128
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_content_ack_recovers_on_retry_with_a_new_sequence() -> None:
+    fake = GatedCurtain()
+    client = await connected(fake)
+    frames = [curtain_c2.solid_frame(RED)] * 3
+    original = fake._reply
+    dropped = False
+
+    def drop_first_frame_2(body: bytes) -> None:
+        nonlocal dropped
+        if body[:4] == b"\xea\x03\x00\x02" and not dropped:
+            dropped = True
+            return
+        original(body)
+
+    fake._reply = drop_first_frame_2  # type: ignore[method-assign]
+    lines: list[str] = []
+    await client.upload_frames(frames, ack_timeout=0.1, progress=lines.append)
+    assert fake.content_writes() == [1, 2, 2, 3]
+    assert fake.sent()[-1] == "ea04"
+    assert any("retrying 'content 2' (1/2)" in line for line in lines)
+    content_2_seqs = [data[1] for _uuid, data in fake.writes if data[8:12] == b"\xea\x03\x00\x02"]
+    assert len(content_2_seqs) == 2
+    assert content_2_seqs[0] != content_2_seqs[1]
+
+
+@pytest.mark.asyncio
+async def test_negative_step_retries_is_rejected() -> None:
+    fake = GatedCurtain()
+    client = await connected(fake)
+    with pytest.raises(ValueError, match="step_retries"):
+        await client.upload_frames([curtain_c2.solid_frame(RED)], step_retries=-1)
