@@ -653,3 +653,36 @@ def test_scribble_mode_on_an_unknown_product_is_recognized() -> None:
     assert classified is not None
     assert classified[0].codec == "iotbt-ea81"
     assert "segments" not in classified[0].capabilities
+
+
+# Captured from IOTBT17E Bethlehem star (product 2, led_version 7) in issue #18.
+IOTBT_LED_V7_STAR = bytes.fromhex("ea810000020723250332000000640000000030010000001e010030")
+
+
+def test_iotbt_led_version_7_star_classification_and_state() -> None:
+    classified = classify_packet(IOTBT_LED_V7_STAR)
+    assert classified is not None
+    resolution, _inner, _framing = classified
+    assert resolution.codec == "iotbt-ea81"
+    assert resolution.product_id == 2
+    assert {"rgb", "brightness", "power"}.issubset(resolution.capabilities)
+    assert "segments" not in resolution.capabilities
+
+    state = parse_state(IOTBT_LED_V7_STAR)
+    assert state is not None
+    assert state.power is True
+    assert state.rgb == (255, 255, 255)
+    assert state.brightness == 255
+    assert state.white == 0
+    assert state.led_count == 48
+    assert state.product_id == 2
+    assert state.animation_model == 3
+    assert state.segment_mode == "animation"
+
+
+def test_iotbt_led_version_7_unknown_mode_stays_locked() -> None:
+    packet = bytearray(IOTBT_LED_V7_STAR)
+    packet[7] = 0x61
+    classified = classify_packet(bytes(packet))
+    assert classified is not None
+    assert classified[0].codec == "unresolved-ea81"

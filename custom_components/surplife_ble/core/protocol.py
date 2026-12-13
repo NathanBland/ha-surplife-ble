@@ -54,6 +54,9 @@ IOTBT_KNOWN_MODES = (
     IOTBT_PIXEL_MODE,
     IOTBT_PLAYLIST_MODE,
 )
+# Byte 5 (led_version) values verified to use the 27-byte DX23012 EA 81 layout:
+# 0x09 (DX23012 floor lamp, product 170) and 0x07 (Bethlehem star, product 2).
+IOTBT_STATE_LED_VERSIONS = (0x07, 0x09)
 IOTBT_POS_SUB_MODE = 8
 IOTBT_ANIMATION_MODELS = range(1, 103)
 
@@ -159,7 +162,7 @@ def _is_iotbt_state(candidate: bytes) -> bool:
     app or remote (a pixel drawing, a music mode) doesn't lock Home Assistant out.
     Other products must show a known mode byte and plausible color values.
     """
-    if len(candidate) < 27 or candidate[5] != 0x09:
+    if len(candidate) < 27 or candidate[5] not in IOTBT_STATE_LED_VERSIONS:
         return False
     if is_symphony_e1_product(candidate[4]):
         return True
