@@ -593,6 +593,29 @@ def iotbt_zone_power(turn_on: bool) -> bytes:
     return bytes((IOTBT_CMD_E0_PREFIX, IOTBT_CMD_E0_ZONE, 0x00, zone, *([0] * 10)))
 
 
+def iotbt_3b_hsv(red: int, green: int, blue: int, brightness: int) -> bytes:
+    """Build the bare 0x3B 0xA1 color command the IOTBT star (product 2) accepts.
+
+    ``3B A1 <hs hi> <hs lo> <value> 00 x8``, no checksum: the packed hue/saturation of
+    the other 3B commands, without their RGB bytes. The star ignores E1 03.
+    """
+    h, s, _v = colorsys.rgb_to_hsv(
+        clamp(red, 0, 255) / 255,
+        clamp(green, 0, 255) / 255,
+        clamp(blue, 0, 255) / 255,
+    )
+    packed = (round(h * 360) % 360) << 7 | round(s * 100)
+    return bytes(
+        (
+            IOTBT_CMD_PREFIX,
+            IOTBT_CMD_RGB,
+            (packed >> 8) & 0xFF,
+            packed & 0xFF,
+            clamp(brightness, 1, 100),
+        )
+    ) + bytes(8)
+
+
 def iotbt_3b_rgb(red: int, green: int, blue: int, brightness: int) -> bytes:
     """Build a standalone 0x3B 0xA1 HSV color command (v2 unified format).
 

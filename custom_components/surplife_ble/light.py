@@ -53,6 +53,7 @@ from .core.pixels import DEFAULT_DENSITY, DEFAULT_SPEED, PIXEL_MODES, PixelComma
 from .core.presets import PRESET_NAMES, matching_preset
 from .core.products import MAX_CURTAIN_FRAMES, product_for
 from .core.protocol import IOTBT_PLAYLIST_MAX_STEPS
+from .core.star_shows import SHOW_NAMES, STAR_PRODUCT_ID
 from .entity import SurplifeEntity
 from .errors import command_error, invalid
 
@@ -247,6 +248,15 @@ async def async_setup_entry(
 
 
 
+def _is_star(coordinator: SurplifeCoordinator) -> bool:
+    resolution = coordinator.client.resolution if coordinator.client is not None else None
+    return (
+        resolution is not None
+        and resolution.codec == "iotbt-ea81"
+        and resolution.product_id == STAR_PRODUCT_ID
+    )
+
+
 def _supports_segments(coordinator: SurplifeCoordinator) -> bool:
     client = coordinator.client
     resolution = client.resolution if client is not None else None
@@ -308,6 +318,17 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             if effect == curtain_c2.EFFECT_ANIMATION and flash_entry is not None:
                 effect = flash_entry.name
             self._attr_effect = effect
+        elif _is_star(self.coordinator):
+            # IOTBT star: the app's built-in shows. Byte 7 is 0x25 while one plays.
+            self._attr_supported_features = LightEntityFeature.EFFECT
+            self._attr_effect_list = [EFFECT_OFF, *SHOW_NAMES]
+            playing = len(state.raw_hex) >= 16 and state.raw_hex[14:16] == "25"
+            show = client.star_show if client is not None else None
+            if not playing:
+                self._attr_effect = EFFECT_OFF
+            else:
+                # A show started from the app or remote has no name we can know.
+                self._attr_effect = show
         elif _supports_segments(self.coordinator):
             self._attr_supported_features = LightEntityFeature.EFFECT
             self._attr_effect_list = [
@@ -400,6 +421,12 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             await self._async_turn_on_curtain(requested_brightness, brightness, kwargs)
             return
         effect = cast(str | None, kwargs.get(ATTR_EFFECT))
+        if effect in SHOW_NAMES and _is_star(self.coordinator):
+            percent = None if requested_brightness is None else max(
+                1, round(requested_brightness / 255 * 100)
+            )
+            await self.coordinator.async_play_star_show(effect, percent)
+            return
         if effect is not None and effect != EFFECT_OFF:
             if (saved := self._saved_entry(effect)) is not None:
                 await self._async_play_entry(saved, requested_brightness)

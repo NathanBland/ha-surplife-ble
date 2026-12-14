@@ -1085,6 +1085,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             return state.speed
         return self._last_animation_speed
 
+    async def async_play_star_show(self, name: str, brightness_percent: int | None) -> None:
+        """Play one of the IOTBT star's built-in shows."""
+        await self._async_command("play_star_show", name, brightness_percent)
+
     async def async_set_effect(
         self, effect_id: int, brightness_percent: int | None = None
     ) -> None:
