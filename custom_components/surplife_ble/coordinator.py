@@ -511,7 +511,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Add the color and brightness the curtain never reports.
 
         The last command sent is used: brightness always, and the color only while the
-        device reports color mode. Effects and animations carry no color.
+        device reports color mode. Effects and animations carry no color. Power and
+        mode come from the device, so the state is not assumed for that reason.
         """
         client = self.client
         if client is None or not client.is_curtain:
@@ -521,7 +522,6 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         percent = client.curtain_percent
         if percent is not None:
             state.brightness = round(percent * 255 / 100)
-            state.assumed = True
         if (
             state.mode == curtain_c2.MODE_COLOR
             and client.curtain_rgb is not None
