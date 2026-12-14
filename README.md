@@ -62,7 +62,7 @@
 | --- | --- | --- | --- |
 | MIHEAL DX23012 floor lamp and other symphony segment lamps | 170 | Power, color, brightness, segments, presets, animations, saved effects (white needs a retest) | ✅ Tested on two lamps |
 | Idena 30521 / `DUL100LRGBRCT` 100 LED RGB string (Surplife app) | 170 | Power, color, white, brightness, segments, presets, animations, app scenes | ✅ Confirmed on hardware |
-| Folhuinsop 48 LED Bethlehem star tree topper (`IOTBT17E`) | 2 (advertised as 514) | Power, color, brightness | ⚠️ Effects untested, no segments ([#18](https://github.com/NathanBland/ha-surplife-ble/issues/18)) |
+| Folhuinsop 48 LED Bethlehem star tree topper (`IOTBT17E`) | 2 (advertised as 514) | Power, color, white, brightness, the app's 101 shows | ✅ Confirmed on hardware, no segments ([#18](https://github.com/NathanBland/ha-surplife-ble/issues/18)) |
 | IOTBT curtain lights (for example `IOTBT437`, `IOTBT784`) | 0xC2 (194) | Power, color, brightness, effects, pictures and GIFs, saved effects | ✅ Confirmed on hardware |
 | Curtain lights with the same app protocol (20x20 grid) | 113, 123, 172, 173, 230, 247, 555, 569, 600, 610, 611, 612, 617, 625, 626, 627, 629, 640, 641, 651, 653, 654, 655, 665, 668, 669, 670, 671 | As above | ⚠️ Experimental, untested |
 | Curtain lights with other grid sizes (13x10 to 48x16) | 97, 111, 112, 117, 136, 137, 138, 199, 234, 235, 236, 516, 525, 570, 603, 606 | As above | ⚠️ Experimental; grids other than 20x20 are untested |
