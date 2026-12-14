@@ -78,6 +78,7 @@ def test_extended_state_uses_frame_shape_not_registration(fixture_name: str, mod
 
 def test_unknown_ea81_layout_remains_control_locked() -> None:
     packet = bytearray(bytes.fromhex(FIXTURES["dx23012_iotbt144"]["state_hex"]))
+    packet[4] = 0x0B  # not a known segment product
     packet[5] = 0x34
     classified = classify_packet(bytes(packet))
     assert classified is not None
@@ -736,3 +737,25 @@ def test_led_version_10_still_needs_a_plausible_frame_on_unknown_products() -> N
     classified = classify_packet(bytes(plausible))
     assert classified is not None
     assert classified[0].codec == "iotbt-ea81"
+
+
+def test_a_segment_lamp_with_a_new_led_version_is_recognized() -> None:
+    """The same controller ships on strips with other LED versions (0x0A, 0x0B...)."""
+    packet = bytearray(bytes.fromhex(FIXTURES["dx23012_iotbt144"]["state_hex"]))
+    packet[5] = 0x0B
+    classified = classify_packet(bytes(packet))
+    assert classified is not None
+    assert classified[0].codec == "iotbt-ea81"
+    assert "segments" in classified[0].capabilities
+
+
+@pytest.mark.parametrize(("position", "value"), [(11, 0xFF), (13, 0xC8)])
+def test_a_segment_lamp_with_a_new_led_version_needs_in_range_colors(
+    position: int, value: int
+) -> None:
+    packet = bytearray(bytes.fromhex(FIXTURES["dx23012_iotbt144"]["state_hex"]))
+    packet[5] = 0x0B
+    packet[position] = value
+    classified = classify_packet(bytes(packet))
+    assert classified is not None
+    assert classified[0].codec == "unresolved-ea81"

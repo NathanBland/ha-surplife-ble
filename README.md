@@ -33,7 +33,7 @@
   (Christmas, Halloween, Starry Night Sky…).
 - 💾 **Saved effects:** name your favorite look and pick it from the Effect list, a scene or
   an automation.
-- 🖼️ **Curtain lights (new, pre-release):** show pictures and GIFs on the 20×20 grid and keep a
+- 🖼️ **Curtain lights:** show pictures and GIFs on the 20×20 grid and keep a
   library of animations in Home Assistant.
 - 📶 **Plays nicely with the Surplife app.** Home Assistant lets go of the light when idle, so
   the app can still connect.
@@ -61,10 +61,14 @@
 | Light | Product ID | What works | Status |
 | --- | --- | --- | --- |
 | MIHEAL DX23012 floor lamp and other symphony segment lamps | 170 | Power, color, brightness, segments, presets, animations, saved effects (white needs a retest) | ✅ Tested on two lamps |
-| Idena 30521 / `DUL100LRGBRCT` 100 LED RGB string (Surplife app) | 170 | Power, color, white, brightness, segments, presets, animations, saved effects | ✅ Confirmed on hardware (reports `led_version` 0x0A) |
+| Idena 30521 / `DUL100LRGBRCT` 100 LED RGB string (Surplife app) | 170 | Power, color, white, brightness, segments, presets, animations, app scenes | ✅ Confirmed on hardware |
+| Folhuinsop 48 LED Bethlehem star tree topper (`IOTBT17E`) | 2 (advertised as 514) | Power, color, brightness | ⚠️ Effects untested, no segments ([#18](https://github.com/NathanBland/ha-surplife-ble/issues/18)) |
 | IOTBT curtain lights (for example `IOTBT437`, `IOTBT784`) | 0xC2 (194) | Power, color, brightness, effects, pictures and GIFs, saved effects | ✅ Confirmed on hardware |
 | Curtain lights with the same app protocol (20x20 grid) | 113, 123, 172, 173, 230, 247, 555, 569, 600, 610, 611, 612, 617, 625, 626, 627, 629, 640, 641, 651, 653, 654, 655, 665, 668, 669, 670, 671 | As above | ⚠️ Experimental, untested |
 | Curtain lights with other grid sizes (13x10 to 48x16) | 97, 111, 112, 117, 136, 137, 138, 199, 234, 235, 236, 516, 525, 570, 603, 606 | As above | ⚠️ Experimental; grids other than 20x20 are untested |
+
+The same controller ships on many strings and lamps. They usually report product 170 with a
+different LED version, and work like the DX23012 without a code change.
 
 Other lights named `IOTBT…` may use different commands. The name alone doesn't prove a light
 will work. Not sure what you have? Add it anyway, then
@@ -82,8 +86,8 @@ built-in or USB adapter, or an
 
 1. Click **Open in HACS** above. Or, in HACS, open the ⋮ menu, choose **Custom repositories**
    and add `https://github.com/NathanBland/ha-surplife-ble` as an **Integration**.
-2. Download **Surplife BLE**. To try a pre-release (such as curtain support), turn on
-   **Show beta versions** in the download dialog.
+2. Download **Surplife BLE**. To try a pre-release, turn on **Show beta versions** in the
+   download dialog.
 3. Restart Home Assistant.
 
 ### Manual
@@ -281,11 +285,11 @@ data:
 ### Curtain lights
 
 > [!NOTE]
-> Curtain support is new and in pre-release. It comes from Olliver Schinagl's work and product
+> Curtain support comes from Olliver Schinagl's work. Product
 > `0xC2` (`194`) is confirmed on hardware (`IOTBT437`, `IOTBT784`), though not by this
 > project's maintainer (no curtain here). The other curtain product IDs and grid sizes other
 > than 20×20 come from the Surplife app's device table and are untested. Please share what
-> works, and what doesn't, in [issue #2](https://github.com/NathanBland/ha-surplife-ble/issues/2).
+> works, and what doesn't, in the [issues](https://github.com/NathanBland/ha-surplife-ble/issues).
 
 A curtain gets four entities on one device:
 
@@ -540,6 +544,10 @@ Bluetooth proxy closer or set the delay to `0`.
 - The first command after an idle disconnect reconnects first; see [Options](#options).
 - Move a Bluetooth proxy closer, or reduce the number of other Bluetooth connections on the
   same proxy (an ESP32 proxy has a few connection slots).
+- If the light keeps going unavailable, check the proxy itself. A proxy that drops off Wi-Fi
+  drops the light with it. Aim for a Wi-Fi signal of −65 dBm or better at the proxy. ESPHome's
+  `uptime`, `wifi_signal` and `debug` sensors show whether it is rebooting or just losing
+  Wi-Fi. Raising a proxy or moving it closer to the light can gain 10 dB or more.
 - Power-cycle the light, then reload the integration.
 
 </details>
