@@ -511,7 +511,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Add the color and brightness the curtain never reports.
 
         The last command sent is used: brightness always, and the color only while the
-        device reports color mode. Effects and animations carry no color.
+        device reports color mode. Effects and animations carry no color. Power and
+        mode come from the device, so the state is not assumed for that reason.
         """
         client = self.client
         if client is None or not client.is_curtain:
@@ -521,7 +522,6 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         percent = client.curtain_percent
         if percent is not None:
             state.brightness = round(percent * 255 / 100)
-            state.assumed = True
         if (
             state.mode == curtain_c2.MODE_COLOR
             and client.curtain_rgb is not None
@@ -1084,6 +1084,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         if state is not None and state.mode == curtain_c2.MODE_DIY and state.speed:
             return state.speed
         return self._last_animation_speed
+
+    async def async_play_star_show(self, name: str, brightness_percent: int | None) -> None:
+        """Play one of the IOTBT star's built-in shows."""
+        await self._async_command("play_star_show", name, brightness_percent)
 
     async def async_set_effect(
         self, effect_id: int, brightness_percent: int | None = None

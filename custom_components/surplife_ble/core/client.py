@@ -48,6 +48,7 @@ from .protocol import (
     extended_e0_white,
     extended_zone_power_off,
     frame_for_transport,
+    iotbt_3b_hsv,
     iotbt_3b_white,
     iotbt_e1_animation,
     iotbt_e1_pixels,
@@ -61,6 +62,7 @@ from .protocol import (
     parse_symphony_config,
     probe_frames,
 )
+from .star_shows import SHOW_COMMAND_FAMILY, STAR_PRODUCT_ID, show_command, show_effect
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -136,6 +138,8 @@ class LightClient:
         # Per-segment colors last sent, kept across state refreshes.
         self._segments: tuple[tuple[int, int, int], ...] | None = None
         self._animation: AnimationCommand | None = None
+        # The IOTBT star show last played (star_shows), or None after a color.
+        self.star_show: str | None = None
         self._pixels: PixelCommand | None = None
         # IOTBT curtain only: the device never reports color or brightness, so the last
         # color sent is remembered here as assumed state.
@@ -702,6 +706,9 @@ class LightClient:
         """Keep the remembered animation in step with what the lamp reports."""
         if state is None or state.raw_hex == "":
             return
+        if self.star_show is not None and state.animation_model != show_effect(self.star_show):
+            # The star left the show (the app or remote picked another, or a color).
+            self.star_show = None
         if self._pixels is not None and state.pixel_mode is None:
             # The lamp left the drawing (an animation, white, a color, a remote mode).
             self._pixels = None
@@ -1091,9 +1098,15 @@ class LightClient:
             await self._set_curtain_rgb(red, green, blue, brightness)
             return
         elif resolution.codec == "iotbt-ea81":
-            payload = iotbt_e1_segment_rgb(
-                red, green, blue, brightness, segment_count=self.segment_count
-            )
+            if resolution.product_id == STAR_PRODUCT_ID:
+                payload = iotbt_3b_hsv(red, green, blue, brightness)
+                note = "set rgb 3b a1"
+                self.star_show = None
+            else:
+                payload = iotbt_e1_segment_rgb(
+                    red, green, blue, brightness, segment_count=self.segment_count
+                )
+                note = "set rgb e1 03"
             expected_brightness = round(brightness * 255 / 100)
             self._segments = None
             self._animation = None
@@ -1102,7 +1115,7 @@ class LightClient:
             await self._send_inner(
                 payload,
                 probe.transport,
-                note="set rgb e1 03",
+                note=note,
                 command_family=IOTBT_COMMAND_FAMILY,
             )
             self.state = LightState(
@@ -1168,6 +1181,32 @@ class LightClient:
                 await asyncio.sleep(0.15)
         self.state = optimistic
 
+    def _star_plays_unknown_show(self) -> bool:
+        return (
+            self.resolution is not None
+            and self.resolution.product_id == STAR_PRODUCT_ID
+            and self.state is not None
+            and self.state.animation_model is not None
+        )
+
+    async def play_star_show(self, name: str, brightness: int | None = None) -> None:
+        """Play one of the IOTBT star's built-in shows (see ``star_shows``)."""
+        resolution, probe = self._require_control_resolution()
+        if resolution.product_id != STAR_PRODUCT_ID:
+            raise RuntimeError("built-in shows are only known for the IOTBT star (product 2)")
+        await self._send_inner(
+            show_command(name, brightness),
+            probe.transport,
+            note=f"star show {name}",
+            command_family=SHOW_COMMAND_FAMILY,
+        )
+        self.star_show = name
+        self._segments = None
+        self._animation = None
+        self._pixels = None
+        await asyncio.sleep(0.3)
+        await self.query_state()
+
     async def set_white(
         self,
         brightness: int,
@@ -1185,6 +1224,10 @@ class LightClient:
                 nine_byte=resolution.codec == "classic-9byte",
             )
             await self._send_inner(payload, probe.transport, note="set white")
+        elif resolution.codec == "iotbt-ea81" and resolution.product_id == STAR_PRODUCT_ID:
+            # The star is RGB-only: 3B B1 leaves it dark, so white is saturation 0.
+            await self.set_rgb(255, 255, 255, brightness=brightness)
+            return
         elif resolution.codec == "iotbt-ea81":
             payload = iotbt_3b_white(brightness)
             self._segments = None
@@ -1223,7 +1266,16 @@ class LightClient:
             # The 3B 01 standalone brightness command is not accepted by this
             # device. Re-send the current color or white command with the new
             # brightness, which is what the official app does.
-            if self._animation is not None:
+            if self.star_show is not None:
+                await self.play_star_show(self.star_show, brightness)
+            elif self._star_plays_unknown_show():
+                # A show started from the app: we don't have its bytes to re-send,
+                # and a color would replace it.
+                raise ValueError(
+                    "the star is playing a show started outside Home Assistant; "
+                    "pick a show here to change its brightness"
+                )
+            elif self._animation is not None:
                 await self.set_animation(
                     replace(self._animation, brightness=brightness)
                 )

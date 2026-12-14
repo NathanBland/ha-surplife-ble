@@ -174,9 +174,10 @@ async def test_curtain_light_shows_assumed_color_and_brightness(ha: SimpleNamesp
     assert state.mode == 0x66
     assert state.rgb == (0, 0, 255)
     assert state.brightness == 128
-    assert state.assumed
+    # The poll reports power and mode, so only the color and brightness are remembered.
+    assert not state.assumed
     assert light._attr_rgb_color == (0, 0, 255)
-    assert light._attr_assumed_state is True
+    assert light._attr_assumed_state is False
     assert light.writes == 1
     # An effect carries no color: the polled state drops it.
     await light.async_turn_on(effect="Effect 10")
@@ -855,8 +856,26 @@ async def test_coordinator_curtain_state_uses_remembered_percent(ha: SimpleNames
     state = await coordinator._async_update_data()
     assert (state.mode, state.effect, state.speed) == (0x67, 10, 50)
     assert state.brightness == round(40 * 255 / 100)
-    assert state.assumed
+    assert not state.assumed
     assert bytes.fromhex("e002000a3228") in fake.payloads
+
+
+@pytest.mark.asyncio
+async def test_curtain_light_is_assumed_only_until_a_poll_confirms_it(ha: SimpleNamespace) -> None:
+    coordinator, fake = await make_curtain(ha)
+    light = ha.light.SurplifeLight(coordinator, FakeEntry())
+    await light.async_turn_on(rgb_color=(0, 0, 255), brightness=128)
+    light._handle_coordinator_update()
+    # Right after the command nothing has read the device back yet.
+    assert coordinator.data.assumed
+    assert light._attr_assumed_state is True
+    state = await coordinator._async_update_data()
+    coordinator.data = state
+    light._handle_coordinator_update()
+    assert state.power is True
+    assert not state.assumed
+    assert light._attr_assumed_state is False
+    assert (state.rgb, state.brightness) == ((0, 0, 255), 128)
 
 
 @pytest.mark.asyncio
