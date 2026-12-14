@@ -549,21 +549,48 @@ def test_play_defaults_to_the_app_mode_1() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_effect_names_round_trip() -> None:
+def test_effect_list_has_animation_then_17_named_effects() -> None:
     names = curtain_c2.effect_list()
+    assert len(names) == 18
     assert names[0] == "Animation (uploaded)"
-    assert names[1:3] == ["Effect 1", "Effect 2"]
-    assert len(names) == curtain_c2.CURTAIN_EFFECT_COUNT + 1
-    assert curtain_c2.effect_id_from_name("Effect 10") == 10
-    for bad in ("Effect 0", "Effect 101", "Effect x", "Animation (uploaded)", "effect 1"):
-        with pytest.raises(ValueError):
-            curtain_c2.effect_id_from_name(bad)
+    assert names[1] == "Color flash"
+    assert names[-1] == curtain_c2.EFFECT_NAMES[17]
+    assert len(set(names)) == len(names)
+    assert set(curtain_c2.EFFECT_NAMES) == set(range(1, 18))
+
+
+def test_effect_names_round_trip() -> None:
+    for effect_id, name in curtain_c2.EFFECT_NAMES.items():
+        assert curtain_c2.effect_id_from_name(name) == effect_id
+        assert curtain_c2.effect_name_for_state(0x67, effect_id) == name
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "Effect 0",
+        "Effect 1",  # old 'Effect N' names are not accepted
+        "Effect 10",
+        "Effect 17",
+        "Effect 18",
+        "Effect 101",
+        "Animation (uploaded)",
+        "Disco",
+        "",
+    ],
+)
+def test_effect_id_from_name_rejects_unknown_names(bad: str) -> None:
+    with pytest.raises(ValueError):
+        curtain_c2.effect_id_from_name(bad)
 
 
 @pytest.mark.parametrize(
     ("mode", "effect_id", "name"),
     [
-        (0x67, 10, "Effect 10"),
+        (0x67, 10, "Rainbow stack"),
+        (0x67, 17, "Color cycle"),
+        (0x67, 18, None),
+        (0x67, 100, None),
         (0x67, 0, None),
         (0x67, 101, None),
         (0x74, 1, "Animation (uploaded)"),

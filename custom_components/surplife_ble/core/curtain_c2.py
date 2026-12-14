@@ -42,12 +42,30 @@ COLOR_MODE_RGB = 0xF0
 COLOR_MODE_CCT = 0x0F
 COLOR_MODE_RGB_CCT = 0x5A
 
-# Built-in effect IDs. Effects 1 and 10 are verified on hardware. The device echoes any ID
-# from 0 to 255 in its state, so the real number of effects is unknown. 100 is a
-# tentative upper bound for the Home Assistant effect list.
-CURTAIN_EFFECT_COUNT = 100
+# Built-in effects, 1-based. The curtain has 17. IDs 18 and above are no-ops: the curtain
+# keeps the last frame it showed, so they are not offered. The ids and order match the 17
+# preview tiles of the app's Effect tab. The app shows no labels, so the names are our own.
+EFFECT_NAMES: dict[int, str] = {
+    1: "Color flash",
+    2: "Rainbow diagonal",
+    3: "Rainbow stripes",
+    4: "Rainbow checker",
+    5: "Rainbow lines",
+    6: "Blue white stripes",
+    7: "Purple cyan sweep",
+    8: "Primary bands",
+    9: "Rainbow fill",
+    10: "Rainbow stack",
+    11: "Rainbow stack sideways",
+    12: "Ice rain",
+    13: "Color gradient",
+    14: "RGB noise",
+    15: "Purple rain",
+    16: "Red blue bounce",
+    17: "Color cycle",
+}
+CURTAIN_EFFECT_COUNT = len(EFFECT_NAMES)
 EFFECT_ANIMATION = "Animation (uploaded)"
-EFFECT_PREFIX = "Effect "
 
 # Play modes for `E2 09`: 0 loops all frames, 1 loops all frames (what the app sends, the
 # default), 2 and above hold frame 1.
@@ -105,15 +123,14 @@ def _check_range(name: str, value: int, low: int, high: int) -> int:
 
 
 def effect_list() -> list[str]:
-    """Names for the Home Assistant effect list: the uploaded animation, then Effect 1..N."""
-    return [EFFECT_ANIMATION, *(f"{EFFECT_PREFIX}{i}" for i in range(1, CURTAIN_EFFECT_COUNT + 1))]
+    """Names for the Home Assistant effect list: the uploaded animation, then the built-ins."""
+    return [EFFECT_ANIMATION, *EFFECT_NAMES.values()]
 
 
 def effect_id_from_name(name: str) -> int:
-    """Return the effect ID for ``"Effect <n>"``. Raises ValueError for other names."""
-    if name.startswith(EFFECT_PREFIX) and name[len(EFFECT_PREFIX) :].isdigit():
-        effect_id = int(name[len(EFFECT_PREFIX) :])
-        if 1 <= effect_id <= CURTAIN_EFFECT_COUNT:
+    """Return the effect ID for a listed name. Raises ValueError for anything else."""
+    for effect_id, effect_name in EFFECT_NAMES.items():
+        if name == effect_name:
             return effect_id
     raise ValueError(f"unknown curtain effect: {name!r}")
 
@@ -123,12 +140,12 @@ def effect_name_for_state(mode: int | None, effect_id: int | None) -> str | None
 
     Mode 0x67 is a built-in effect (byte 8 is its ID). Mode 0x74 is the uploaded
     animation. Mode 0x66 (color) and the initial mode have no effect. An effect ID
-    outside 1..N has no name in the list.
+    outside 1..17 (for example 18, or 0) has no name, so it reports no effect.
     """
     if mode == MODE_DIY:
         return EFFECT_ANIMATION
-    if mode == MODE_SCENE and effect_id is not None and 1 <= effect_id <= CURTAIN_EFFECT_COUNT:
-        return f"{EFFECT_PREFIX}{effect_id}"
+    if mode == MODE_SCENE and effect_id is not None:
+        return EFFECT_NAMES.get(effect_id)
     return None
 
 
@@ -190,8 +207,7 @@ def effect(
 ) -> CurtainCommand:
     """E0 02 <preview> <effect> <speed> <bright>, no checksum, cmdId 0x0A.
 
-    Effect 1 is a whole-curtain color cycle. Effect 10 is a multi-color
-    per-pixel pattern. Other IDs are untested.
+    Valid IDs are 1..17 (see EFFECT_NAMES). IDs 18 and above are no-ops on the device.
     """
     _check_range("effect_id", effect_id, 0, 255)
     _check_range("speed", speed, 0, 100)
