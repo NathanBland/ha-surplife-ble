@@ -322,13 +322,11 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             # IOTBT star: the app's built-in shows. Byte 7 is 0x25 while one plays.
             self._attr_supported_features = LightEntityFeature.EFFECT
             self._attr_effect_list = [EFFECT_OFF, *SHOW_NAMES]
-            playing = len(state.raw_hex) >= 16 and state.raw_hex[14:16] == "25"
-            show = client.star_show if client is not None else None
-            if not playing:
+            if state.animation_model is None:
                 self._attr_effect = EFFECT_OFF
             else:
                 # A show started from the app or remote has no name we can know.
-                self._attr_effect = show
+                self._attr_effect = client.star_show if client is not None else None
         elif _supports_segments(self.coordinator):
             self._attr_supported_features = LightEntityFeature.EFFECT
             self._attr_effect_list = [
@@ -421,7 +419,10 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             await self._async_turn_on_curtain(requested_brightness, brightness, kwargs)
             return
         effect = cast(str | None, kwargs.get(ATTR_EFFECT))
-        if effect in SHOW_NAMES and _is_star(self.coordinator):
+        if effect is not None and effect != EFFECT_OFF and _is_star(self.coordinator):
+            # The star only plays its own shows; other lights' effects don't reach it.
+            if effect not in SHOW_NAMES:
+                raise invalid("unknown_effect", f"unknown effect {effect}", effect=effect)
             percent = None if requested_brightness is None else max(
                 1, round(requested_brightness / 255 * 100)
             )
@@ -452,7 +453,10 @@ class SurplifeLight(SurplifeEntity, LightEntity):
                 requested_white if requested_white is not None else 255
             )
         elif ATTR_BRIGHTNESS in kwargs:
-            await self.coordinator.async_set_brightness(brightness)
+            try:
+                await self.coordinator.async_set_brightness(brightness)
+            except ValueError as err:
+                raise command_error(err) from err
         else:
             await self.coordinator.async_set_power(True)
 

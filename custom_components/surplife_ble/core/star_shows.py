@@ -23,6 +23,7 @@ from __future__ import annotations
 STAR_PRODUCT_ID = 0x02
 SHOW_COMMAND_FAMILY = 0x0A
 _BRIGHTNESS_INDEX = 3
+_EFFECT_INDEX = 4
 
 SHOWS: dict[str, str] = {
     "Tipsy": "e12100640d00016401000000000000010b5f640000",
@@ -210,6 +211,14 @@ SHOWS: dict[str, str] = {
     "Color Collision": "e1210064040101645000000000000002006464000073e4640000",
 }
 SHOW_NAMES = tuple(SHOWS)
+
+
+def show_effect(name: str) -> int:
+    """The effect number the star reports in EA 81 byte 8 while ``name`` plays.
+
+    Several shows share an effect number, so a match doesn't prove which one plays.
+    """
+    return bytes.fromhex(SHOWS[name])[_EFFECT_INDEX]
 
 
 def show_command(name: str, brightness: int | None = None) -> bytes:

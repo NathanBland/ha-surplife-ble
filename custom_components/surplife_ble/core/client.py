@@ -62,7 +62,7 @@ from .protocol import (
     parse_symphony_config,
     probe_frames,
 )
-from .star_shows import SHOW_COMMAND_FAMILY, STAR_PRODUCT_ID, show_command
+from .star_shows import SHOW_COMMAND_FAMILY, STAR_PRODUCT_ID, show_command, show_effect
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -706,6 +706,9 @@ class LightClient:
         """Keep the remembered animation in step with what the lamp reports."""
         if state is None or state.raw_hex == "":
             return
+        if self.star_show is not None and state.animation_model != show_effect(self.star_show):
+            # The star left the show (the app or remote picked another, or a color).
+            self.star_show = None
         if self._pixels is not None and state.pixel_mode is None:
             # The lamp left the drawing (an animation, white, a color, a remote mode).
             self._pixels = None
@@ -1097,11 +1100,13 @@ class LightClient:
         elif resolution.codec == "iotbt-ea81":
             if resolution.product_id == STAR_PRODUCT_ID:
                 payload = iotbt_3b_hsv(red, green, blue, brightness)
+                note = "set rgb 3b a1"
                 self.star_show = None
             else:
                 payload = iotbt_e1_segment_rgb(
                     red, green, blue, brightness, segment_count=self.segment_count
                 )
+                note = "set rgb e1 03"
             expected_brightness = round(brightness * 255 / 100)
             self._segments = None
             self._animation = None
@@ -1110,7 +1115,7 @@ class LightClient:
             await self._send_inner(
                 payload,
                 probe.transport,
-                note="set rgb e1 03",
+                note=note,
                 command_family=IOTBT_COMMAND_FAMILY,
             )
             self.state = LightState(
@@ -1175,6 +1180,14 @@ class LightClient:
             if attempt == 0:
                 await asyncio.sleep(0.15)
         self.state = optimistic
+
+    def _star_plays_unknown_show(self) -> bool:
+        return (
+            self.resolution is not None
+            and self.resolution.product_id == STAR_PRODUCT_ID
+            and self.state is not None
+            and self.state.animation_model is not None
+        )
 
     async def play_star_show(self, name: str, brightness: int | None = None) -> None:
         """Play one of the IOTBT star's built-in shows (see ``star_shows``)."""
@@ -1255,6 +1268,13 @@ class LightClient:
             # brightness, which is what the official app does.
             if self.star_show is not None:
                 await self.play_star_show(self.star_show, brightness)
+            elif self._star_plays_unknown_show():
+                # A show started from the app: we don't have its bytes to re-send,
+                # and a color would replace it.
+                raise ValueError(
+                    "the star is playing a show started outside Home Assistant; "
+                    "pick a show here to change its brightness"
+                )
             elif self._animation is not None:
                 await self.set_animation(
                     replace(self._animation, brightness=brightness)
