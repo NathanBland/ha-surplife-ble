@@ -58,10 +58,10 @@ EFFECT_NAMES: dict[int, str] = {
     10: "Rainbow stack",
     11: "Rainbow stack sideways",
     12: "Ice rain",
-    13: "Color gradient",
+    13: "Rainbow bands",
     14: "RGB noise",
     15: "Purple rain",
-    16: "Red blue bounce",
+    16: "Red blue cross",
     17: "Color cycle",
 }
 CURTAIN_EFFECT_COUNT = len(EFFECT_NAMES)
