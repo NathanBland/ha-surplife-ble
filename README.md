@@ -310,27 +310,28 @@ the first frame, stop turns the curtain off.
 **Effects.** `Animation (uploaded)` plays what is stored in the curtain. The other 17 entries
 are the curtain's built-in effects. The curtain has exactly 17, matching the app's 17 preview
 tiles; IDs 18 and above do nothing on the device, so they are not offered. The names are ours,
-the app shows none. The findings doc has the detailed tile descriptions.
+the app shows none. The descriptions follow the app's preview tiles and its code; the findings
+doc has more detail.
 
-| ID | Name | What it does |
+| ID | Name | What the app shows for it |
 | --- | --- | --- |
-| 1 | Color flash | The whole curtain jumps quickly from color to color |
-| 2 | Rainbow diagonal | A smooth rainbow sweeps across diagonally |
-| 3 | Rainbow stripes | Vertical rainbow stripes sweep sideways |
-| 4 | Rainbow checker | A blinking rainbow checker of dots |
-| 5 | Rainbow lines | Blinking rainbow lines, one per row |
-| 6 | Blue white stripes | Blue and white diagonal stripes climb up from a bottom corner |
-| 7 | Purple cyan sweep | Wide purple and cyan diagonal stripes sweep across |
-| 8 | Primary bands | Yellow, red and blue bands sweep up |
-| 9 | Rainbow fill | A rainbow fills the curtain from the bottom, then it goes blank and repeats |
-| 10 | Rainbow stack | Rainbow lines drop one at a time and stack up, like Tetris |
+| 1 | Color flash | The whole curtain shows one color at a time, stepping through red, magenta, purple, blue, cyan, green, yellow and orange |
+| 2 | Rainbow diagonal | Diagonal rainbow stripes that move |
+| 3 | Rainbow stripes | Like ID 2, but with rainbow stripes in columns |
+| 4 | Rainbow checker | Like ID 2, but as a checker of dots that changes in steps (the colors alternate with black) |
+| 5 | Rainbow lines | Rainbow lines, one per row, that blink |
+| 6 | Blue white stripes | Blue and white diagonal stripes sweeping diagonally |
+| 7 | Purple cyan sweep | Wide purple and cyan diagonal stripes |
+| 8 | Primary bands | Yellow, red and blue horizontal bands sweeping up |
+| 9 | Rainbow fill | Rainbow bands fill the lower half, the upper half stays blank |
+| 10 | Rainbow stack | A red line above rainbow lines that stack up one at a time, like Tetris |
 | 11 | Rainbow stack sideways | The same stacking, from the side |
-| 12 | Ice rain | Cold white lines drop and fade out |
-| 13 | Color gradient | A slow vertical gradient of cyan, green, yellow and orange |
-| 14 | RGB noise | Random red, green and blue pixels flicker quickly |
-| 15 | Purple rain | Purple lines drop and fade out |
-| 16 | Red blue bounce | Red and blue gradients bounce up and down and cross |
-| 17 | Color cycle | The whole curtain cycles through the colors |
+| 12 | Ice rain | White lines at the top with a dark fade below, like falling rain |
+| 13 | Rainbow bands | Rainbow bands, one per row, that animate (the app's tile shows a gradient of cyan, green, yellow and orange from top to bottom) |
+| 14 | RGB noise | Random colored pixels |
+| 15 | Purple rain | A dark-to-purple vertical gradient, like falling rain |
+| 16 | Red blue cross | A red and a blue swipe cross each other and turn purple where they overlap |
+| 17 | Color cycle | The whole curtain fades smoothly through the same eight colors as ID 1 |
 
 **Set it up once.** Click **Configure** on the curtain:
 

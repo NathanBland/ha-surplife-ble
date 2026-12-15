@@ -157,9 +157,9 @@ E0 02 <preview 00> <effect id> <speed 0-100> <brightness 0-100>
 
 | Id | Name | Tile and probe behaviour |
 |----|------|--------------------------|
-| 1 | Color flash | Solid full-screen yellow tile; fast whole-curtain color jumps |
+| 1 | Color flash | Solid full-screen yellow tile; whole-curtain color jumps. App code: hard steps through 8 colors |
 | 2 | Rainbow diagonal | Diagonal rainbow stripes; smooth sweep |
-| 3 | Rainbow stripes | Vertical rainbow stripes (columns); sweeps sideways, not top-down |
+| 3 | Rainbow stripes | Rainbow stripes in columns; like id 2 but with columns (watched in the app) |
 | 4 | Rainbow checker | Rainbow checker/dots; blinks |
 | 5 | Rainbow lines | Rainbow horizontal lines with gaps; blinks |
 | 6 | Blue white stripes | White and blue diagonal stripes |
@@ -169,11 +169,19 @@ E0 02 <preview 00> <effect id> <speed 0-100> <brightness 0-100>
 | 10 | Rainbow stack | Red line on top, rainbow lower part; rows stack one line at a time |
 | 11 | Rainbow stack sideways | Red vertical line on the left, rainbow vertical bands on the right |
 | 12 | Ice rain | White lines on top, dark-grey fade below |
-| 13 | Color gradient | Slow vertical gradient cyan, green, yellow, orange |
+| 13 | Rainbow bands | Tile: vertical gradient cyan, green, yellow, orange. Animated in the app as rainbow bands in rows (watched; the user's words 'horizontal' and 'vertical' were mixed up, so rows and columns are taken from the tiles). Code not decoded |
 | 14 | RGB noise | Random colored pixels |
 | 15 | Purple rain | Dark-to-purple vertical gradient |
-| 16 | Red blue bounce | Dark to blue/purple to crimson gradient with dark end lines |
-| 17 | Color cycle | Solid azure blue tile; full-screen color cycle |
+| 16 | Red blue cross | Tile: dark to blue/purple to crimson gradient with dark end lines. Animated in the app as a red and a blue swipe crossing, purple where they overlap (watched). Code not decoded |
+| 17 | Color cycle | Solid azure blue tile; full-screen color cycle. App code: the same 8 colors as id 1, blended smoothly |
+
+The app's tiles are drawn by `DynamicEffect1` to `DynamicEffect17` (`flutter_component_library`,
+`animation_effect_bean.dart`), built in id order. Decoded from the Surplife 1.6.4 code: id 1 shows
+one color of the whole screen at a time, in 8 hard steps (red, magenta, purple, blue, cyan, green,
+yellow, orange); id 17 uses the same 8 colors but blends between neighbours, so it fades. Ids 4 and 5
+alternate their colors with black, which is the blink. This is the app's preview renderer, not
+proof of the firmware's timing. Ids 3, 13 and 16 are described from watching the animated previews in the app, not from the code.
+
 - The device pushes an EA 81 state notification after the command. Example for effect 10,
   speed 80: `ea810100c20323670a50f00000000000010190000001020300`.
 
