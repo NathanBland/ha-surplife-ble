@@ -307,9 +307,30 @@ in a folder listed in
 The picture is scaled to 20×20, written to the curtain and played. Play loops it, pause holds
 the first frame, stop turns the curtain off.
 
-**Effects.** `Animation (uploaded)` plays what is stored in the curtain. `Effect 1` to
-`Effect 100` are the curtain's built-in effects; 1 (color cycle) and 10 (rainbow fill) are
-confirmed, the rest are untested.
+**Effects.** `Animation (uploaded)` plays what is stored in the curtain. The other 17 entries
+are the curtain's built-in effects. The curtain has exactly 17, matching the app's 17 preview
+tiles; IDs 18 and above do nothing on the device, so they are not offered. The names are ours,
+the app shows none. The findings doc has the detailed tile descriptions.
+
+| ID | Name | What it does |
+| --- | --- | --- |
+| 1 | Color flash | The whole curtain jumps quickly from color to color |
+| 2 | Rainbow diagonal | A smooth rainbow sweeps across diagonally |
+| 3 | Rainbow stripes | Vertical rainbow stripes sweep sideways |
+| 4 | Rainbow checker | A blinking rainbow checker of dots |
+| 5 | Rainbow lines | Blinking rainbow lines, one per row |
+| 6 | Blue white stripes | Blue and white diagonal stripes climb up from a bottom corner |
+| 7 | Purple cyan sweep | Wide purple and cyan diagonal stripes sweep across |
+| 8 | Primary bands | Yellow, red and blue bands sweep up |
+| 9 | Rainbow fill | A rainbow fills the curtain from the bottom, then it goes blank and repeats |
+| 10 | Rainbow stack | Rainbow lines drop one at a time and stack up, like Tetris |
+| 11 | Rainbow stack sideways | The same stacking, from the side |
+| 12 | Ice rain | Cold white lines drop and fade out |
+| 13 | Color gradient | A slow vertical gradient of cyan, green, yellow and orange |
+| 14 | RGB noise | Random red, green and blue pixels flicker quickly |
+| 15 | Purple rain | Purple lines drop and fade out |
+| 16 | Red blue bounce | Red and blue gradients bounce up and down and cross |
+| 17 | Color cycle | The whole curtain cycles through the colors |
 
 **Set it up once.** Click **Configure** on the curtain:
 
@@ -504,6 +525,7 @@ apply at once, without a reload.
 | --- | --- | --- |
 | Idle disconnect delay | 30 s | Disconnect this long after the last command, which frees the Bluetooth slot and lets the Surplife app connect. `0` stays connected and polls every 15 seconds. |
 | Idle poll interval | 5 min | While disconnected, reconnect this often to read the light's state, so changes from the app, a remote or a power cut show up. `0` turns it off. |
+| Strip color order | RGB (normal) | For a light whose controller drives the channels in the wrong order, so red comes out green. Pick the pair that is swapped and colors come out right, on every codec and including presets, animations and saved app scenes. Not offered for curtains, which have their own color gains below. |
 | Controller side, Upside down, color gains, gamma | — | Curtains only, see [Curtain lights](#curtain-lights). |
 
 The trade-off: the first command after an idle disconnect has to reconnect first, which takes
@@ -524,6 +546,10 @@ Bluetooth proxy closer or set the delay to `0`.
 - **Brightness in color mode resends the color**, because the lamp has no separate
   brightness command there.
 - **Saved effects can't capture what the app set.** The lamp doesn't report it.
+- **"Strip color order" doesn't reach the remote control.** It corrects what Home
+  Assistant sends and reads, not what the controller does on its own. The lasting fix
+  is to set the LED order in the Surplife app, which this integration deliberately
+  doesn't write (see [`docs/protocol-apk-1.6.5.md`](docs/protocol-apk-1.6.5.md) §6.2).
 
 ## Troubleshooting
 

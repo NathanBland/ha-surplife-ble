@@ -32,6 +32,7 @@ from homeassistant.helpers.selector import (
 from .const import (
     CALIBRATION_OPTIONS,
     CONF_BLUE_GAIN,
+    CONF_COLOR_SWAP,
     CONF_CONTROLLER_SIDE,
     CONF_DISCONNECT_DELAY,
     CONF_FLIP,
@@ -39,6 +40,7 @@ from .const import (
     CONF_GREEN_GAIN,
     CONF_IDLE_POLL_INTERVAL,
     CONF_RED_GAIN,
+    DEFAULT_COLOR_SWAP,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
     DOMAIN,
@@ -52,6 +54,7 @@ from .core import curtain_c2
 from .core.advert import SERVICE_DATA_PREFIX, parse_service_data
 from .core.calibration import CalibrationError, ColorCalibration
 from .core.products import product_for
+from .core.protocol import COLOR_SWAPS
 from .device import async_get_light_device
 
 # Service data UUID prefix advertised by IOTBT/Surplife BLE lights.
@@ -335,6 +338,16 @@ def _gamma_selector() -> NumberSelector:
     )
 
 
+def _color_swap_selector() -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=list(COLOR_SWAPS),
+            mode=SelectSelectorMode.DROPDOWN,
+            translation_key=CONF_COLOR_SWAP,
+        )
+    )
+
+
 def _controller_side_selector() -> SelectSelector:
     return SelectSelector(
         SelectSelectorConfig(
@@ -401,6 +414,16 @@ class SurplifeBleOptionsFlow(OptionsFlow):
                 vol.Range(min=MIN_IDLE_POLL_INTERVAL, max=MAX_IDLE_POLL_INTERVAL),
             ),
         }
+        if not curtain:
+            # Curtains build their color a different way (see core/curtain_c2.py) and
+            # have their own per-channel calibration below. Every other light takes
+            # the swap, whatever codec it speaks.
+            schema[
+                vol.Required(
+                    CONF_COLOR_SWAP,
+                    default=options.get(CONF_COLOR_SWAP, DEFAULT_COLOR_SWAP),
+                )
+            ] = _color_swap_selector()
         if curtain:
             try:
                 current = ColorCalibration.from_dict(

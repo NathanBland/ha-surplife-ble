@@ -93,9 +93,9 @@ async def test_curtain_light_is_rgb_only_with_effects(ha: SimpleNamespace) -> No
     assert light._attr_color_mode == ha.ColorMode.RGB
     assert light._attr_supported_features == ha.LightEntityFeature.EFFECT
     assert light._attr_effect_list[0] == "Animation (uploaded)"
-    assert light._attr_effect_list[1] == "Effect 1"
-    assert light._attr_effect_list[-1] == f"Effect {curtain_c2.CURTAIN_EFFECT_COUNT}"
-    assert len(light._attr_effect_list) == curtain_c2.CURTAIN_EFFECT_COUNT + 1
+    assert light._attr_effect_list[1] == "Color flash"
+    assert light._attr_effect_list[-1] == "Color cycle"
+    assert len(light._attr_effect_list) == 18
     assert light._attr_effect is None
     assert light._attr_is_on is True
     assert light._attr_device_info["model"] == "IOTBT curtain lights (product 194)"
@@ -105,9 +105,12 @@ async def test_curtain_light_is_rgb_only_with_effects(ha: SimpleNamespace) -> No
 @pytest.mark.parametrize(
     ("fields", "effect"),
     [
-        (dict(mode=0x67, effect=10, speed=0x50), "Effect 10"),
-        (dict(mode=0x67, effect=1, speed=0x50), "Effect 1"),
-        (dict(mode=0x67, effect=250, speed=0x50), None),  # not in the tentative list
+        (dict(mode=0x67, effect=10, speed=0x50), "Rainbow stack"),
+        (dict(mode=0x67, effect=1, speed=0x50), "Color flash"),
+        (dict(mode=0x67, effect=17, speed=0x50), "Color cycle"),
+        (dict(mode=0x67, effect=18, speed=0x50), None),  # no-op on the device
+        (dict(mode=0x67, effect=0, speed=0x50), None),
+        (dict(mode=0x67, effect=250, speed=0x50), None),
         (dict(mode=0x74, effect=1, speed=0x32), "Animation (uploaded)"),
         (dict(mode=0x66, effect=0x6E, speed=0x64), None),
         (dict(mode=0x62, effect=1, speed=0x64), None),
@@ -132,7 +135,7 @@ async def test_curtain_light_turn_on_paths_send_exact_bytes(ha: SimpleNamespace)
     await light.async_turn_on(rgb_color=(0, 0, 255), brightness=128)  # 128/255 = 50 %
     assert frame_bytes(fake)[2:] == bytes.fromhex("8000000d0e0b3ba178643200000000000000ea")
 
-    await light.async_turn_on(effect="Effect 10", brightness=255)
+    await light.async_turn_on(effect="Rainbow stack", brightness=255)
     assert frame_bytes(fake)[2:] == bytes.fromhex("80000006070ae002000a3264")
 
     await light.async_turn_on(effect="Animation (uploaded)")
@@ -155,11 +158,12 @@ async def test_curtain_light_brightness_only_resends_the_color(ha: SimpleNamespa
 
 
 @pytest.mark.asyncio
-async def test_curtain_light_unknown_effect_is_an_error(ha: SimpleNamespace) -> None:
+@pytest.mark.parametrize("effect", ["Disco", "Effect 1", "Effect 18"])
+async def test_curtain_light_unknown_effect_is_an_error(ha: SimpleNamespace, effect: str) -> None:
     coordinator, fake = await make_curtain(ha)
     light = ha.light.SurplifeLight(coordinator, FakeEntry())
     with pytest.raises(HomeAssistantError, match="unknown curtain effect"):
-        await light.async_turn_on(effect="Disco")
+        await light.async_turn_on(effect=effect)
     assert fake.writes == []
 
 
@@ -180,7 +184,7 @@ async def test_curtain_light_shows_assumed_color_and_brightness(ha: SimpleNamesp
     assert light._attr_assumed_state is False
     assert light.writes == 1
     # An effect carries no color: the polled state drops it.
-    await light.async_turn_on(effect="Effect 10")
+    await light.async_turn_on(effect="Rainbow stack")
     state = await coordinator._async_update_data()
     assert (state.mode, state.effect, state.rgb) == (0x67, 10, None)
     assert state.speed == 50
@@ -193,7 +197,7 @@ async def test_dx23012_light_is_unchanged(ha: SimpleNamespace) -> None:
     assert light._attr_supported_color_modes == {ha.ColorMode.RGB, ha.ColorMode.WHITE}
     # The segment lamp keeps its own effects; none of the curtain's appear.
     assert curtain_c2.EFFECT_ANIMATION not in (light._attr_effect_list or [])
-    assert "Effect 1" not in (light._attr_effect_list or [])
+    assert "Color flash" not in (light._attr_effect_list or [])
     await light.async_turn_on(rgb_color=(255, 0, 0), brightness=255)
     sent = next(data for _uuid, data, _ in reversed(fake.writes) if data[8:10] == b"\xe1\x03")
     assert sent[7] == 0x0B
@@ -933,7 +937,7 @@ async def test_light_colors_use_the_calibration(ha: SimpleNamespace) -> None:
     state = await coordinator._async_update_data()
     assert state.rgb == (0, 255, 255)
     # Effects and the stored animation carry no color and are not calibrated.
-    await light.async_turn_on(effect="Effect 10", brightness=255)
+    await light.async_turn_on(effect="Rainbow stack", brightness=255)
     assert fake.payloads[-1][:4] == bytes.fromhex("e002000a")
     assert fake.payloads[-1][5] == 100  # the effect command has no color to calibrate
 
@@ -1017,6 +1021,9 @@ async def test_calibration_does_not_touch_the_dx23012(ha: SimpleNamespace) -> No
 
 
 CONNECTION_FIELDS = {"disconnect_delay", "idle_poll_interval"}
+# A strip also offers its color order; a curtain builds color a different way and has
+# its own per-channel calibration instead.
+STRIP_FIELDS = CONNECTION_FIELDS | {"color_swap"}
 
 
 def option_flow(ha: SimpleNamespace, entry: FakeEntry) -> Any:
@@ -1112,7 +1119,7 @@ async def test_curtain_options_are_only_for_curtains(ha: SimpleNamespace) -> Non
     dx, _ = await make_dx23012(ha)
     entry = dx.config_entry
     entry.runtime_data = SimpleNamespace(coordinator=dx)
-    assert fields(await option_flow(ha, entry).async_step_init()) == CONNECTION_FIELDS
+    assert fields(await option_flow(ha, entry).async_step_init()) == STRIP_FIELDS
     curtain = await curtain_entry(ha)
     assert fields(await option_flow(ha, curtain).async_step_init()) == CONNECTION_FIELDS | {
         "controller_side",
@@ -1123,7 +1130,7 @@ async def test_curtain_options_are_only_for_curtains(ha: SimpleNamespace) -> Non
         "gamma",
     }
     # Before the device is known (entry not loaded yet) only the connection options show.
-    assert fields(await option_flow(ha, FakeEntry()).async_step_init()) == CONNECTION_FIELDS
+    assert fields(await option_flow(ha, FakeEntry()).async_step_init()) == STRIP_FIELDS
 
 
 def test_options_flow_texts_exist() -> None:
@@ -1132,7 +1139,7 @@ def test_options_flow_texts_exist() -> None:
     root = Path(__file__).parents[1] / "custom_components" / "surplife_ble"
     strings = json.loads((root / "strings.json").read_text(encoding="utf-8"))
     init = strings["options"]["step"]["init"]
-    assert set(init["data"]) == CONNECTION_FIELDS | {
+    assert set(init["data"]) == STRIP_FIELDS | {
         "controller_side",
         "flip",
         "red_gain",
@@ -1141,6 +1148,8 @@ def test_options_flow_texts_exist() -> None:
         "gamma",
     }
     assert init["data"]["controller_side"] == "Controller side (swap left/right)"
+    assert init["data"]["color_swap"] == "Strip color order"
+    assert set(strings["selector"]["color_swap"]["options"]) == {"none", "rg", "gb", "rb"}
     assert init["data"]["flip"] == "Upside down"
     assert strings["selector"]["controller_side"]["options"] == {"left": "Left", "right": "Right"}
     assert "invalid_orientation" in strings["options"]["error"]
@@ -1295,7 +1304,7 @@ async def test_orientation_does_not_change_other_commands_or_devices(
     light = ha.light.SurplifeLight(coordinator, FakeEntry())
     await light.async_turn_on(rgb_color=(0, 0, 255), brightness=128)
     assert frame_bytes(fake)[2:] == bytes.fromhex("8000000d0e0b3ba178643200000000000000ea")
-    await light.async_turn_on(effect="Effect 10", brightness=255)
+    await light.async_turn_on(effect="Rainbow stack", brightness=255)
     assert fake.payloads[-1][:4] == bytes.fromhex("e002000a")
     # A DX23012 ignores the options.
     dx, dx_fake = await make_dx23012(ha, options={"controller_side": "right", "flip": True})

@@ -27,10 +27,12 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     CALIBRATION_OPTIONS,
+    CONF_COLOR_SWAP,
     CONF_CONTROLLER_SIDE,
     CONF_DISCONNECT_DELAY,
     CONF_FLIP,
     CONF_IDLE_POLL_INTERVAL,
+    DEFAULT_COLOR_SWAP,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
     EVENT_EXTERNAL_CHANGE,
@@ -58,7 +60,7 @@ from .core.pixels import PixelCommand
 from .core.presets import preset_colors
 from .core.products import curtain_grid_size as product_curtain_grid_size
 from .core.products import product_for
-from .core.protocol import IOTBT_PIXEL_POINTS
+from .core.protocol import COLOR_SWAPS, IOTBT_PIXEL_POINTS
 from .errors import locked
 from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
 
@@ -334,11 +336,23 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         return side, bool(options.get(CONF_FLIP, False))
 
     def async_update_options(self) -> None:
-        """Apply changed options (calibration and orientation) without reconnecting."""
+        """Apply changed options (calibration, orientation, color swap) without reconnecting."""
         self._calibration = self._load_calibration()
         self._controller_side, self._flip = self._load_orientation()
+        self._apply_color_swap()
         if self.client is not None:
             self.client.curtain_calibration = self._calibration
+
+    @property
+    def color_swap(self) -> str:
+        """The strip's channel swap, from this light's own options."""
+        swap = self.config_entry.options.get(CONF_COLOR_SWAP, DEFAULT_COLOR_SWAP)
+        return swap if swap in COLOR_SWAPS else DEFAULT_COLOR_SWAP
+
+    def _apply_color_swap(self) -> None:
+        """Hand this light's channel swap to its client."""
+        if self.client is not None:
+            self.client.color_swap = self.color_swap
 
     def async_set_ble_device(
         self, device: BLEDevice, advertisement: AdvertisementData | None
@@ -457,6 +471,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             self.client.set_ble_device(self._ble_device, self._advertisement)
         self.client.packet_listener = self._async_handle_packet
         self.client.curtain_calibration = self.calibration
+        self.client.color_swap = self.color_swap
         return self.client
 
     def _connect_cooldown_active(self) -> bool:
