@@ -1,0 +1,62 @@
+name: Bug report
+description: Something doesn't work with a light that's already supported.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Diagnostics answer most questions, so please attach them:
+        **Settings → Devices & services → Surplife BLE → ⋮ → Download diagnostics**.
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.1"
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Surplife BLE version
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: light
+    attributes:
+      label: Light
+      description: The name it advertises and its product ID (both are in the diagnostics).
+      placeholder: "IOTBT144, product 170"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How Home Assistant reaches the light
+      options:
+        - ESPHome Bluetooth proxy
+        - Built-in or USB Bluetooth adapter
+        - Both
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Drag the downloaded diagnostics file here.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Any lines that mention `surplife_ble`, from Settings → System → Logs.
+      render: text

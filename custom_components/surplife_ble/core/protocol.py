@@ -55,9 +55,11 @@ IOTBT_KNOWN_MODES = (
     IOTBT_PIXEL_MODE,
     IOTBT_PLAYLIST_MODE,
 )
-# Byte 5 (led_version) values verified to use the 27-byte DX23012 EA 81 layout:
-# 0x09 (DX23012 floor lamp, product 170), 0x07 (Bethlehem star, product 2) and
-# 0x0A (Idena 30521 / DUL100LRGBRCT 100 LED RGB string, product 170).
+# Byte 5 (led_version) values confirmed on hardware to use the 27-byte DX23012
+# EA 81 layout: 0x09 (DX23012 floor lamp, product 170), 0x07 (Bethlehem star,
+# product 2) and 0x0A (Idena 30521 / DUL100LRGBRCT 100 LED RGB string, product 170).
+# A product that isn't a known segment lamp needs one of these. A known segment
+# lamp with another value is accepted when its color fields are in range.
 IOTBT_STATE_LED_VERSIONS = (0x07, 0x09, 0x0A)
 IOTBT_POS_SUB_MODE = 8
 IOTBT_ANIMATION_MODELS = range(1, 103)
@@ -205,23 +207,34 @@ def probe_frames(sequence_start: int = 1) -> list[ProbeFrame]:
     return frames
 
 
+def _plausible_iotbt_color(candidate: bytes) -> bool:
+    """True when the hue, saturation and brightness fields are in range."""
+    packed_hs = candidate[IOTBT_POS_HUE] << 8 | candidate[IOTBT_POS_SATURATION]
+    return (
+        packed_hs >> 7 < 360
+        and (candidate[IOTBT_POS_SATURATION] & 0x7F) <= 100
+        and candidate[IOTBT_POS_BRIGHTNESS] <= 100
+    )
+
+
 def _is_iotbt_state(candidate: bytes) -> bool:
     """True for the DX23012-style EA 81 state frame.
 
     A known symphony segment lamp stays recognized in any mode, so a mode set by the
     app or remote (a pixel drawing, a music mode) doesn't lock Home Assistant out.
-    Other products must show a known mode byte and plausible color values.
+    Its LED version (byte 5) varies with the strip, so an unlisted one is accepted
+    when the color fields are in range. Other products need a listed LED version, a
+    known mode byte and in-range color fields.
     """
-    if len(candidate) < 27 or candidate[5] not in IOTBT_STATE_LED_VERSIONS:
+    if len(candidate) < 27:
         return False
+    listed_version = candidate[5] in IOTBT_STATE_LED_VERSIONS
     if is_symphony_e1_product(candidate[4]):
-        return True
-    packed_hs = candidate[IOTBT_POS_HUE] << 8 | candidate[IOTBT_POS_SATURATION]
+        return listed_version or _plausible_iotbt_color(candidate)
     return (
-        candidate[IOTBT_POS_COLOR_WHITE_MODE] in IOTBT_KNOWN_MODES
-        and packed_hs >> 7 < 360
-        and (candidate[IOTBT_POS_SATURATION] & 0x7F) <= 100
-        and candidate[IOTBT_POS_BRIGHTNESS] <= 100
+        listed_version
+        and candidate[IOTBT_POS_COLOR_WHITE_MODE] in IOTBT_KNOWN_MODES
+        and _plausible_iotbt_color(candidate)
     )
 
 

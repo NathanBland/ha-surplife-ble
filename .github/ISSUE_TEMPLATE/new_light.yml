@@ -1,0 +1,57 @@
+name: New light
+description: Your light is discovered but doesn't work, or isn't listed as supported.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Add the light in Home Assistant even if it doesn't work yet, then download its diagnostics:
+        **Settings → Devices & services → Surplife BLE → ⋮ → Download diagnostics**.
+        They hold the product ID, firmware, LED version and the light's raw state.
+  - type: input
+    id: product
+    attributes:
+      label: Light and where you bought it
+      placeholder: "Example brand 10 m RGB string"
+    validations:
+      required: true
+  - type: input
+    id: advertised_name
+    attributes:
+      label: Advertised name
+      placeholder: "IOTBT1A2"
+    validations:
+      required: true
+  - type: input
+    id: advert
+    attributes:
+      label: Product ID, firmware and LED version
+      description: From the `advertisement` block in the diagnostics.
+      placeholder: "product 170, firmware 0x5B, LED version 0x0A"
+    validations:
+      required: true
+  - type: textarea
+    id: raw_state
+    attributes:
+      label: Raw state
+      description: The `raw_hex` value from the diagnostics (it starts with `ea81`).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What works and what doesn't
+      description: For example power, color, brightness, effects, segments. Include any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: app
+    attributes:
+      label: What the Surplife app shows
+      description: Optional. The screens or features the app offers for this light.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Drag the downloaded diagnostics file here.

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.surplife_ble.core.protocol import iotbt_3b_hsv
+from custom_components.surplife_ble.core.protocol import IOTBT_ANIMATION_MODELS, iotbt_3b_hsv
 from custom_components.surplife_ble.core.star_shows import (
     SHOW_COMMAND_FAMILY,
     SHOW_NAMES,
     SHOWS,
     show_command,
+    show_effect,
 )
 
 
@@ -51,3 +52,14 @@ def test_show_brightness_override() -> None:
     assert show_command("Christmas 1", 40)[3] == 40
     assert show_command("Christmas 1", 0)[3] == 1
     assert show_command("Christmas 1", 40)[4:] == show_command("Christmas 1")[4:]
+
+
+def test_every_show_reads_back_as_playing() -> None:
+    """The state parser only reports an animation for effect numbers it knows.
+
+    A show whose number falls outside that range would play, but Home Assistant would
+    read the star as not playing anything (the shows use 1..22, 101 and 102).
+    """
+    outside = {name: show_effect(name) for name in SHOW_NAMES}
+    outside = {name: n for name, n in outside.items() if n not in IOTBT_ANIMATION_MODELS}
+    assert outside == {}
