@@ -150,9 +150,30 @@ E0 02 <preview 00> <effect id> <speed 0-100> <brightness 0-100>
 - No checksum.
 - Transport cmdId is `0x0A`, not `0x0B`.
 - This is the `scene_data_v3` template in the vendor `wifi_dp_cmd.json`.
-- Effect 1: the whole curtain cycles through one color at a time.
-- Effect 10: a multi-color per-pixel pattern (a rainbow fill, bottom to top).
-- Other effect IDs are untested.
+- The curtain has 17 built-in effects, IDs 1-17 (1-based). IDs 18 and above are no-ops: the
+  curtain keeps the last frame it showed (probe 2026-12-14, IOTBT437).
+- The names in `EFFECT_NAMES` are ours. The app's Effect tab shows 17 preview tiles in id
+  order with no labels. The table below condenses what each tile shows, matched to the probe.
+
+| Id | Name | Tile and probe behaviour |
+|----|------|--------------------------|
+| 1 | Color flash | Solid full-screen yellow tile; fast whole-curtain color jumps |
+| 2 | Rainbow diagonal | Diagonal rainbow stripes; smooth sweep |
+| 3 | Rainbow stripes | Vertical rainbow stripes (columns); sweeps sideways, not top-down |
+| 4 | Rainbow checker | Rainbow checker/dots; blinks |
+| 5 | Rainbow lines | Rainbow horizontal lines with gaps; blinks |
+| 6 | Blue white stripes | White and blue diagonal stripes |
+| 7 | Purple cyan sweep | Wide purple/cyan diagonal sweep |
+| 8 | Primary bands | Yellow, red and blue horizontal bands (not RGB) |
+| 9 | Rainbow fill | Rainbow bands in the lower half only; upper half blank |
+| 10 | Rainbow stack | Red line on top, rainbow lower part; rows stack one line at a time |
+| 11 | Rainbow stack sideways | Red vertical line on the left, rainbow vertical bands on the right |
+| 12 | Ice rain | White lines on top, dark-grey fade below |
+| 13 | Color gradient | Slow vertical gradient cyan, green, yellow, orange |
+| 14 | RGB noise | Random colored pixels |
+| 15 | Purple rain | Dark-to-purple vertical gradient |
+| 16 | Red blue bounce | Dark to blue/purple to crimson gradient with dark end lines |
+| 17 | Color cycle | Solid azure blue tile; full-screen color cycle |
 - The device pushes an EA 81 state notification after the command. Example for effect 10,
   speed 80: `ea810100c20323670a50f00000000000010190000001020300`.
 
@@ -459,9 +480,9 @@ The `ble-rgb curtain` commands still use their own flags (`--allow-curtain-c2`, 
 
 A curtain is one device with four entities:
 
-- **Light.** RGB only. The effect list is `Animation (uploaded)` and `Effect 1` to
-  `Effect 100`. Effects 1 and 10 are verified. The device echoes any ID from 0 to 255 in its
-  state, so the real effect count is unknown and 100 is tentative (`CURTAIN_EFFECT_COUNT`).
+- **Light.** RGB only. The effect list is `Animation (uploaded)` and the 17 built-in names in
+  `EFFECT_NAMES` (`CURTAIN_EFFECT_COUNT` = 17). Effect IDs 18 and above are ignored by the
+  device, so they are not offered, and a reported ID outside 1-17 shows no effect.
   Color and brightness are never reported, so the entity shows the last values sent as
   assumed state. Power, mode, effect and speed come from EA 81 (byte 6 power, byte 7 mode
   `0x66` color, `0x67` effect, `0x74` animation, byte 8 effect ID or play mode, byte 9 speed).

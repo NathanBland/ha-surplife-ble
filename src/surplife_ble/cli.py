@@ -307,6 +307,16 @@ def _byte(value: str) -> int:
     return parsed
 
 
+def _curtain_effect_id(value: str) -> int:
+    parsed = int(value, 0)
+    if not 1 <= parsed <= curtain_c2.CURTAIN_EFFECT_COUNT:
+        raise argparse.ArgumentTypeError(
+            f"effect ID must be from 1 to {curtain_c2.CURTAIN_EFFECT_COUNT}; "
+            "IDs above that are ignored by the curtain"
+        )
+    return parsed
+
+
 def _add_play_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--mode",
@@ -380,8 +390,8 @@ def _add_curtain_parsers(subparsers: argparse._SubParsersAction) -> None:  # typ
         "--id",
         dest="effect_id",
         required=True,
-        type=_byte,
-        help="effect ID 0-255 (verified: 1 color cycle, 10 per-pixel multi-color pattern)",
+        type=_curtain_effect_id,
+        help="effect ID 1-17 (see EFFECT_NAMES in core/curtain_c2.py)",
     )
     effect.add_argument("--speed", type=_percentage, default=50, help="0-100 (default 50)")
     effect.add_argument("--brightness", type=_percentage, default=100, help="0-100 (default 100)")
