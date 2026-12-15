@@ -53,7 +53,8 @@
           "blue_gain": "Blue gain",
           "gamma": "Gamma",
           "controller_side": "Controller side (swap left/right)",
-          "flip": "Upside down"
+          "flip": "Upside down",
+          "color_swap": "Strip color order"
         },
         "data_description": {
           "disconnect_delay": "Seconds to wait after the last command before disconnecting, which frees the Bluetooth proxy slot and lets the Surplife app connect. Set to 0 to stay connected and poll every 15 seconds.",
@@ -63,7 +64,8 @@
           "blue_gain": "Multiplier for the blue channel, from 0.0 to 2.0.",
           "gamma": "Applied to every channel before the gains, from 0.2 to 4.0. Values above 1.0 darken dark tones.",
           "controller_side": "Which side of the picture the controller box is on when you look at the curtain. Choose right if the controller hangs on the right, so images are mirrored to appear upright.",
-          "flip": "Swap top and bottom for a curtain that hangs upside down."
+          "flip": "Swap top and bottom for a curtain that hangs upside down.",
+          "color_swap": "Set this when colors come out wrong: red showing as green means the light is wired GRB while its controller assumes RGB. The correction is applied to everything Home Assistant sends and reads back, including presets, animations and scenes, but not to what the light's own remote control does. Fixing the color order in the vendor app instead corrects the remote too."
         }
       }
     },
@@ -350,6 +352,14 @@
         "stars_wink_twinkle": "Stars wink: twinkle",
         "stars_wink_breathe": "Stars wink: breathe",
         "accumulate": "Accumulate"
+      }
+    },
+    "color_swap": {
+      "options": {
+        "none": "RGB (normal)",
+        "rg": "GRB - red and green swapped",
+        "gb": "RBG - green and blue swapped",
+        "rb": "BGR - red and blue swapped"
       }
     }
   },

@@ -1021,6 +1021,9 @@ async def test_calibration_does_not_touch_the_dx23012(ha: SimpleNamespace) -> No
 
 
 CONNECTION_FIELDS = {"disconnect_delay", "idle_poll_interval"}
+# A strip also offers its color order; a curtain builds color a different way and has
+# its own per-channel calibration instead.
+STRIP_FIELDS = CONNECTION_FIELDS | {"color_swap"}
 
 
 def option_flow(ha: SimpleNamespace, entry: FakeEntry) -> Any:
@@ -1116,7 +1119,7 @@ async def test_curtain_options_are_only_for_curtains(ha: SimpleNamespace) -> Non
     dx, _ = await make_dx23012(ha)
     entry = dx.config_entry
     entry.runtime_data = SimpleNamespace(coordinator=dx)
-    assert fields(await option_flow(ha, entry).async_step_init()) == CONNECTION_FIELDS
+    assert fields(await option_flow(ha, entry).async_step_init()) == STRIP_FIELDS
     curtain = await curtain_entry(ha)
     assert fields(await option_flow(ha, curtain).async_step_init()) == CONNECTION_FIELDS | {
         "controller_side",
@@ -1127,7 +1130,7 @@ async def test_curtain_options_are_only_for_curtains(ha: SimpleNamespace) -> Non
         "gamma",
     }
     # Before the device is known (entry not loaded yet) only the connection options show.
-    assert fields(await option_flow(ha, FakeEntry()).async_step_init()) == CONNECTION_FIELDS
+    assert fields(await option_flow(ha, FakeEntry()).async_step_init()) == STRIP_FIELDS
 
 
 def test_options_flow_texts_exist() -> None:
@@ -1136,7 +1139,7 @@ def test_options_flow_texts_exist() -> None:
     root = Path(__file__).parents[1] / "custom_components" / "surplife_ble"
     strings = json.loads((root / "strings.json").read_text(encoding="utf-8"))
     init = strings["options"]["step"]["init"]
-    assert set(init["data"]) == CONNECTION_FIELDS | {
+    assert set(init["data"]) == STRIP_FIELDS | {
         "controller_side",
         "flip",
         "red_gain",
@@ -1145,6 +1148,8 @@ def test_options_flow_texts_exist() -> None:
         "gamma",
     }
     assert init["data"]["controller_side"] == "Controller side (swap left/right)"
+    assert init["data"]["color_swap"] == "Strip color order"
+    assert set(strings["selector"]["color_swap"]["options"]) == {"none", "rg", "gb", "rb"}
     assert init["data"]["flip"] == "Upside down"
     assert strings["selector"]["controller_side"]["options"] == {"left": "Left", "right": "Right"}
     assert "invalid_orientation" in strings["options"]["error"]

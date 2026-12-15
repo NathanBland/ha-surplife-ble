@@ -13,15 +13,21 @@ from custom_components.surplife_ble.core.protocol import (
     experimental_e122_fill,
     extended_e0_rgb,
     iotbt_3b_brightness,
+    iotbt_3b_hsv,
     iotbt_3b_rgb,
     iotbt_3b_white,
     iotbt_e0_rgb,
     iotbt_e0_white,
+    iotbt_e1_animation,
+    iotbt_e1_pixels,
     iotbt_e1_segment_rgb,
+    iotbt_e1_segments,
     iotbt_power,
     iotbt_zone_power,
     parse_state,
     probe_frames,
+    swap_hue,
+    swap_rgb,
 )
 
 FIXTURES = json.loads(
@@ -736,3 +742,103 @@ def test_led_version_10_still_needs_a_plausible_frame_on_unknown_products() -> N
     classified = classify_packet(bytes(plausible))
     assert classified is not None
     assert classified[0].codec == "iotbt-ea81"
+# A classic 9-byte frame, which carries raw red, green and blue, and an extended frame,
+# which carries a hue: the swap has to come back out of both.
+CLASSIC_RED_STATE = bytes.fromhex("810e23610010ff0000000900f01b")
+EXTENDED_ORANGE_STATE = bytes.fromhex(
+    "ea810100770923250350f00be46400000100640000008003000000"
+)
+
+
+def test_color_swap_swaps_two_channels_and_undoes_itself() -> None:
+    """Each swap exchanges two channels, leaves the third, and is its own inverse."""
+    assert swap_rgb((10, 20, 30), "rg") == (20, 10, 30)
+    assert swap_rgb((10, 20, 30), "gb") == (10, 30, 20)
+    assert swap_rgb((10, 20, 30), "rb") == (30, 20, 10)
+
+    for swap in ("rg", "gb", "rb"):
+        assert swap_rgb(swap_rgb((10, 20, 30), swap), swap) == (10, 20, 30)
+
+    # The default, and anything unknown, changes nothing.
+    assert swap_rgb((10, 20, 30)) == (10, 20, 30)
+    assert swap_rgb((10, 20, 30), "none") == (10, 20, 30)
+    assert swap_rgb((10, 20, 30), "nonsense") == (10, 20, 30)
+
+
+def test_color_swap_mirrors_the_hue_for_colors_that_never_were_rgb() -> None:
+    """Scene colors arrive as hues; there the same swap is a mirror."""
+    # Red and green trade places; the two hues with R == G stay put.
+    assert swap_hue(0, "rg") == 120
+    assert swap_hue(120, "rg") == 0
+    assert swap_hue(60, "rg") == 60  # yellow
+    assert swap_hue(240, "rg") == 240  # blue
+    assert swap_hue(swap_hue(200, "rg"), "rg") == 200
+
+    assert swap_hue(120, "gb") == 240
+    assert swap_hue(0, "gb") == 0  # red
+    assert swap_hue(180, "gb") == 180  # cyan
+
+    assert swap_hue(0, "rb") == 240
+    assert swap_hue(120, "rb") == 120  # green
+    assert swap_hue(300, "rb") == 300  # magenta
+
+    assert swap_hue(0) == 0
+    assert swap_hue(0, "none") == 0
+    assert swap_hue(0, "nonsense") == 0
+
+    # The hue mirror and the channel swap are the same operation in two
+    # representations, so an animation's colors and its scene hues agree.
+    for hue, rgb in ((0, (255, 0, 0)), (120, (0, 255, 0)), (240, (0, 0, 255))):
+        mirrored = iotbt_e1_animation(1, [], hsv=[(hue, 100, 100)], swap="rg")
+        reordered = iotbt_e1_animation(1, [], hsv=[(swap_hue(hue, "rg"), 100, 100)])
+        assert mirrored == reordered
+        assert swap_rgb(rgb, "rg") == {0: (0, 255, 0), 120: (255, 0, 0), 240: (0, 0, 255)}[hue]
+
+
+def test_color_swap_reaches_every_color_command() -> None:
+    """Asking a swapped light for red must build the frame that asks for green.
+
+    This holds whatever the codec puts on the wire: the classic lights send raw
+    channels, the E0/E1/3B ones send a hue. A channel swap leaves the largest and
+    smallest value alone, so saturation and value don't move either way.
+    """
+    red = (255, 0, 0)
+    green = (0, 255, 0)
+    builders = [
+        lambda rgb, swap: classic_rgb(*rgb, nine_byte=True, swap=swap),
+        lambda rgb, swap: classic_rgb(*rgb, nine_byte=False, swap=swap),
+        lambda rgb, swap: extended_e0_rgb(*rgb, 100, swap),
+        lambda rgb, swap: iotbt_e0_rgb(*rgb, 100, swap),
+        lambda rgb, swap: iotbt_3b_rgb(*rgb, 100, swap),
+        lambda rgb, swap: iotbt_3b_hsv(*rgb, 100, swap=swap),
+        lambda rgb, swap: experimental_e122_fill(*rgb, swap=swap),
+        lambda rgb, swap: iotbt_e1_segment_rgb(*rgb, 100, segment_count=2, swap=swap),
+        lambda rgb, swap: iotbt_e1_segments([rgb, rgb], 100, swap=swap),
+        lambda rgb, swap: iotbt_e1_animation(1, [rgb], swap=swap),
+        lambda rgb, swap: iotbt_e1_pixels([rgb] * 4, swap=swap),
+    ]
+    for build in builders:
+        assert build(red, "rg") == build(green, "none")
+        assert build(red, "rg") != build(red, "none")
+        # Lights without the option are untouched, and so is an unknown value.
+        assert build(red, "none") == build(red, "nonsense")
+
+
+def test_color_swap_comes_back_out_when_reading_state() -> None:
+    """Read-back undoes the swap, whether the frame carries channels or a hue."""
+    cases = (
+        (CLASSIC_RED_STATE, (255, 0, 0)),  # raw channels
+        (EXTENDED_ORANGE_STATE, (255, 94, 0)),  # a hue, extended-ea81
+        (IOTBT_BLUE, (0, 0, 255)),  # a hue, iotbt-ea81
+    )
+    for packet, plain_rgb in cases:
+        plain = parse_state(packet)
+        assert plain is not None and plain.rgb == plain_rgb
+        for swap in ("rg", "gb", "rb"):
+            swapped = parse_state(packet, swap)
+            assert swapped is not None and swapped.rgb is not None
+            # What comes out is the stored color with the two channels exchanged...
+            assert swapped.rgb == swap_rgb(plain_rgb, swap)
+            # ...and reading it twice brings it back, because the swap is an involution.
+            assert swap_rgb(swapped.rgb, swap) == plain_rgb
+        assert parse_state(packet, "none") == plain
