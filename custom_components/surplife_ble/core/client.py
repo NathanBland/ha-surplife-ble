@@ -1212,7 +1212,7 @@ class LightClient:
         if resolution.product_id != STAR_PRODUCT_ID:
             raise RuntimeError("built-in shows are only known for the IOTBT star (product 2)")
         await self._send_inner(
-            show_command(name, brightness),
+            show_command(name, brightness, swap=self.color_swap),
             probe.transport,
             note=f"star show {name}",
             command_family=SHOW_COMMAND_FAMILY,

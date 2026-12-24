@@ -4,12 +4,16 @@ The star (Folhuinsop 10" 48-LED tree topper, advertised as IOTBT17E) ignores the
 DX23012's E1 01 animation and E1 03 segment commands. Its app plays shows with an
 ``E1 21`` command on FF01 (command family 0x0A)::
 
-  E1 21 <mode> <brightness 0-100> <effect> 00 <b6> <b7> <speed> 00 00 00 00 00 00
-        <count> <count x (hs hi, hs lo, value, 00, 00)>
+  E1 21 <preview> <brightness 0-100> <model> <model_expand> <direction> <density>
+        <speed> 00 <background: hs hi, hs lo, value, warm, cool>
+        <count> <count x (hs hi, hs lo, value, warm, cool)>
 
-Color records use the packed ``hue << 7 | saturation`` of the 3B A1 color command.
-The app's shows all use mode 0; b6 and b7 vary per show and aren't understood yet.
-Byte 8 is the speed the star reports back in its EA 81 state (byte 9).
+Color records use the packed ``hue << 7 | saturation`` of the 3B A1 color command,
+followed by value (0-100) and warm/cool white bytes (0 on the RGB-only star).
+``preview`` is 0 to apply (1 while editing in the app), ``model`` uses the symphony
+animation IDs (1-22, 101, 102), ``model_expand`` is 0-2, ``direction`` is 1, 2, 4 or 6,
+and ``density`` is 100 across the app's presets. Byte 8 is the speed the star reports
+back in its EA 81 state (byte 9).
 
 These are the Surplife app's 101 shows, byte for byte, captured from the iPhone app
 with a fake star (an ESP32-S3 that copied the star's advertisement and GATT table and
@@ -20,10 +24,16 @@ Home Assistant; the rest are the app's bytes as captured. See issue #18.
 
 from __future__ import annotations
 
+from .protocol import NO_COLOR_SWAP, swap_hue
+
 STAR_PRODUCT_ID = 0x02
 SHOW_COMMAND_FAMILY = 0x0A
 _BRIGHTNESS_INDEX = 3
 _EFFECT_INDEX = 4
+_BACKGROUND_INDEX = 10
+_COUNT_INDEX = 15
+_FIRST_COLOR_INDEX = 16
+_COLOR_RECORD_LEN = 5
 
 SHOWS: dict[str, str] = {
     "Tipsy": "e12100640d00016401000000000000010b5f640000",
@@ -221,9 +231,30 @@ def show_effect(name: str) -> int:
     return bytes.fromhex(SHOWS[name])[_EFFECT_INDEX]
 
 
-def show_command(name: str, brightness: int | None = None) -> bytes:
-    """The app's E1 21 command for ``name``, at ``brightness`` percent if given."""
+def _swap_record_hue(payload: bytearray, offset: int, swap: str) -> None:
+    """Mirror the hue of one 5-byte E1 21 color record when saturated."""
+    packed = (payload[offset] << 8) | payload[offset + 1]
+    saturation = packed & 0x7F
+    if saturation == 0:
+        return
+    hue = swap_hue(packed >> 7, swap)
+    repacked = (hue << 7) | saturation
+    payload[offset] = (repacked >> 8) & 0xFF
+    payload[offset + 1] = repacked & 0xFF
+
+
+def show_command(
+    name: str,
+    brightness: int | None = None,
+    *,
+    swap: str = NO_COLOR_SWAP,
+) -> bytes:
+    """The app's E1 21 command for ``name``, with brightness and channel swap."""
     payload = bytearray.fromhex(SHOWS[name])
     if brightness is not None:
         payload[_BRIGHTNESS_INDEX] = max(1, min(100, brightness))
+    if swap != NO_COLOR_SWAP:
+        _swap_record_hue(payload, _BACKGROUND_INDEX, swap)
+        for index in range(payload[_COUNT_INDEX]):
+            _swap_record_hue(payload, _FIRST_COLOR_INDEX + _COLOR_RECORD_LEN * index, swap)
     return bytes(payload)

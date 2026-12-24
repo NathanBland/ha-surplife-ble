@@ -349,3 +349,67 @@ and 101/102 appear in every list.
   170 and the rest of the symphony E1 family) now stay controllable in any mode.
 - The state does not report the animation's brightness.
 - The lamp resumes the animation after power off/on.
+
+## 11. V2 symphony commands (E1 2x, E0 01 C1, E0 0E 01)
+
+Source: `lib/arm64-v8a/libapp.so` from `surplife-1-6-5.apk`, disassembled from ARM64
+instructions with Capstone and cross-checked against `@theLostPing`'s IOTBT17E Bethlehem
+star captures in `#18` and `#23`.
+
+### 11.1 V2 dynamic animation / show (`E1 21`, Confirmed)
+
+Encoder at `0x28828ac` (5-byte color record helper at `0x2882dfc`, caller at `0x27fad6c`):
+
+    E1 21 {preview} {brightness} {model} {modelExpand} {direction} {density} {speed} 00
+          {bg: hs_hi hs_lo value warm cool} {fgCount} {fgCount x (hs_hi hs_lo value warm cool)}
+
+- Packed hue/saturation is `(hue & 0x1ff) << 7 | (sat & 0x7f)`, the same packing used by
+  `3B A1` and `E1 01`, without the `A1` record prefix byte. Each record appends two
+  `warm` / `cool` bytes (`00 00` for RGB colors on the star).
+- `preview` is `0x00` to apply (`0x01` while editing in the app), `model` uses the symphony
+  animation IDs (1-22, 101, 102), `modelExpand` is 0-2, `direction` is 1, 2, 4 or 6, and
+  `density` is 100 across the app's captured presets.
+- Sent on command family `0x0A` on the IOTBT17E star (`#18`, `#23`). Matches all 101
+  captured app shows byte for byte.
+
+### 11.2 V2 playlist (`E1 22`, Confirmed layout, unverified on hardware)
+
+Encoder at `0x2896b40` (V2 counterpart to `E1 02`):
+
+    E1 22 {bool0} 00 {bool1} 00 {stepCount} {steps...}
+
+### 11.3 V2 per-LED smear / DIY paint (`E1 23`, Confirmed layout, unverified on star hardware)
+
+Encoders at `0x287cc28`, `0x335dde8`, and `0x3e9ab78` (point helpers at `0x27e4e74`,
+`0x287d4ec`, and `0x287e134`; dispatched at `0x27fb444` alongside `E1 21` at `0x27fad6c`):
+
+    E1 23 {preview} {mode} {direction} {density} {speed} {count_hi} {count_lo}
+          {count x (flag hs_hi hs_lo value warm cool 64)}
+
+- `flag` is `0x00` for RGB (`0x08` for white/CCT), `hs_hi hs_lo` is `(hue << 7) | sat`,
+  `value` is 0-100 (`0` = off), `warm`/`cool` are 0-100 (`0` on RGB lights), and the final
+  byte of each record is `0x64` (100).
+- In `0x287cc28`, when an optional wrapper list argument is non-null, an `EF 4C` prefix
+  list is prepended.
+- For 48 LEDs (`count = 0x0030`), the inner payload length is `9 + 48 * 7 = 345` bytes.
+  That exceeds the 247-byte unsegmented V0 inner payload limit (`payload_len + 1 <= 255`
+  in V0 header byte 6), so it requires segmented V0 BLE framing (`ctrl = 0x40`).
+- Alternate encoder `EC 13` (`0x3e9aea8`, chosen at `0x3e9aaa8` when a device's smear
+  version field is `>= 6`):
+  `EC 13 01 {mode} {bg: hs_hi hs_lo val warm cool 00 00 00} {speed} {count} {count x (idx_or_speed hs_hi hs_lo val warm cool 64)}`.
+
+### 11.4 Unified v3 color (`E0 01 {preview} C1 ...`, Confirmed)
+
+Encoder at `0x288c8ac` (14 bytes, no checksum):
+
+    E0 01 {preview} C1 {hs_hi} {hs_lo} {value} {warm} {cool} {gradient:3} {delay:2}
+
+Matches the `E0 01 00 C1 ...` color command observed in the IOTBT17E fake-star capture
+(`#18`).
+
+### 11.5 Connect-time inquiry (`E0 0E 01`, Confirmed layout)
+
+Builder at `0x2c0d218` (caller at `0x335ba2c`): sends the 3-byte inquiry `E0 0E 01`, part
+of the `E0 06` / `E0 08` / `E0 0A` / `E0 0D` / `E0 0E` v2 inquiry family. The same caller
+also has a SIG Mesh fallback (`FE 00 E0 01 00 00 00 00 00 00 00`) and a legacy fallback
+(`D2 5A 47 00 0C 00`). Optional query on connect; safe when unanswered.

@@ -389,6 +389,8 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             model = product.label
         elif self.coordinator.is_curtain and product_id is not None:
             model = f"Curtain lights (IOTBT, product {product_id:#04x})"
+        elif _is_star(self.coordinator):
+            model = f"IOTBT Bethlehem star (product {STAR_PRODUCT_ID})"
         elif state.model_num is not None:
             model = f"DX23012 ({state.model_num:#04x})"
         else:
