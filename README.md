@@ -35,8 +35,10 @@
   an automation.
 - 🖼️ **Curtain lights:** show pictures and GIFs on the 20×20 grid and keep a
   library of animations in Home Assistant.
+- **Matrix panels:** show firmware-safe images and GIFs, change brightness, GIF speed and
+  clock style over one persistent Bluetooth session.
 - 📶 **Plays nicely with the Surplife app.** Home Assistant lets go of the light when idle, so
-  the app can still connect.
+  the app can still connect. Matrix panels are the exception and keep their session open.
 
 ## Contents
 
@@ -47,6 +49,7 @@
   - [Segment lamps: presets, segments and animations](#segment-lamps)
   - [Saved effects](#saved-effects)
   - [Curtain lights](#curtain-lights)
+  - [Matrix panels](#matrix-panels)
 - [Examples](#examples)
 - [Automation triggers and conditions](#automation-triggers-and-conditions)
 - [Actions reference](#actions-reference)
@@ -64,6 +67,7 @@
 | Idena 30521 / `DUL100LRGBRCT` 100 LED RGB string (Surplife app) | 170 | Power, color, white, brightness, segments, presets, animations, app scenes | ✅ Confirmed on hardware |
 | Folhuinsop 48 LED Bethlehem star tree topper (`IOTBT17E`) | 2 (advertised as 514) | Power, color, white, brightness, the app's 101 shows | ✅ Confirmed on hardware, no segments ([#18](https://github.com/NathanBland/ha-surplife-ble/issues/18)) |
 | IOTBT curtain lights (for example `IOTBT437`, `IOTBT784`) | 0xC2 (194) | Power, color, brightness, effects, pictures and GIFs, saved effects | ✅ Confirmed on hardware |
+| Surplife LED matrix panel (`IOTBT905`) | 0x00DD (221) | Power, brightness, images/GIFs, speed, clock style | Confirmed on hardware; reports a 96x16 grid |
 | Curtain lights with the same app protocol (20x20 grid) | 113, 123, 172, 173, 230, 247, 555, 569, 600, 610, 611, 612, 617, 625, 626, 627, 629, 640, 641, 651, 653, 654, 655, 665, 668, 669, 670, 671 | As above | ⚠️ Experimental, untested |
 | Curtain lights with other grid sizes (13x10 to 48x16) | 97, 111, 112, 117, 136, 137, 138, 199, 234, 235, 236, 516, 525, 570, 603, 606 | As above | ⚠️ Experimental; grids other than 20x20 are untested |
 
@@ -370,6 +374,63 @@ doc has more detail.
 
 </details>
 
+### Matrix panels
+
+A supported matrix panel gets five entities on one device:
+
+| Entity | What it does |
+| --- | --- |
+| Light | Power and brightness only |
+| Matrix screen (media player) | Encodes and uploads images and GIFs |
+| Animation speed (number) | GIF playback speed, 1 to 100 |
+| Matrix animation (select) | Plays one of the three bundled animations |
+| Clock style (select) | One of the panel's eight firmware clock styles |
+
+The config flow stores the panel geometry reported by its init handshake. For example,
+`IOTBT905` (product `0x00DD`) reports **96x16**. Images are scaled dynamically to the reported
+grid, so other sizes in the same protocol family use the same code path.
+
+**Show a picture or GIF.** Use the media player's media browser, or call
+`media_player.play_media` with a media-source item, an `http(s)` URL (5 MB at most), or a file
+in an allowed directory. The conversion runs outside the event loop and enforces the
+firmware-safe envelope: one global palette, at most 60 frames, at least 100 ms per frame,
+and at most 52 KiB. Choose `fill`, `fit` or `stretch` in the Matrix options. Unsupported,
+corrupt or impossible inputs fail with an error before anything is uploaded.
+
+**Persistent connection and Bluetooth slots.** Matrix firmware can freeze after roughly
+6-7 separate BLE connections per power cycle. The integration therefore keeps one
+long-lived connection open instead of disconnecting when idle or polling periodically. On a
+dropped link it waits with exponential backoff and performs a fresh init handshake on
+reconnect. After five failed connection attempts it enters a 15-minute cooldown before
+trying again; while no connectable BLE route is advertised it waits without opening
+connections. While Home Assistant is running, a Matrix panel therefore permanently occupies
+one of an ESPHome Bluetooth proxy's three active connection slots. Close the Surplife app
+before adding the panel and leave enough proxy capacity for other Bluetooth devices.
+
+**RAM-only uploads.** Uploaded content is lost when the panel loses power. Enable
+**Re-apply last media on reconnect** to keep the encoded GIF in memory and send it again
+after a reconnect. The panel's cache check still runs first, so unchanged content is
+activated without retransmitting the file. The buffer is memory-only and does not survive a
+Home Assistant restart.
+
+**Bundled animations.** The animation selector includes `Ambient cyberpunk`, `CYBE glitch`
+and `Test rainbow` from [dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble).
+The sources are 90x12 examples; the integration converts them to the reported panel size
+and decimates the two 90-frame loops to the firmware limit of 60 frames. All three are MIT
+licensed, Copyright (c) 2026 Darjan Salaj, and are stored under
+`custom_components/surplife_ble/matrix_animations/` with attribution in `NOTICE.md`.
+
+**Clock and speed.** Selecting a clock style leaves media mode. Speed changes are sent to
+the panel and shown optimistically; the protocol does not acknowledge `EA 07`. Persistent
+playlists and text rendering are not part of Matrix support yet.
+
+**Credits.** Matrix framing, the upload state machine, GIF safety rules, bundled animations
+and the original 90x12 driver come from
+[dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble) (MIT).
+The 16-bit sequence framing and protocol documentation for 96x16 sibling panels come from
+[lambdafu/surplife](https://github.com/lambdafu/surplife) (MIT). Thank you to Darjan Salaj
+and Marcus Brinkmann for publishing their reverse-engineering work and examples.
+
 ## Examples
 
 **A scene with a saved effect.** Scenes store the effect name, so saved effects work in
@@ -528,6 +589,8 @@ apply at once, without a reload.
 | Idle poll interval | 5 min | While disconnected, reconnect this often to read the light's state, so changes from the app, a remote or a power cut show up. `0` turns it off. |
 | Strip color order | RGB (normal) | For a light whose controller drives the channels in the wrong order, so red comes out green. Pick the pair that is swapped and colors come out right, on every codec and including presets, animations and saved app scenes. Not offered for curtains, which have their own color gains below. |
 | Controller side, Upside down, color gains, gamma | — | Curtains only, see [Curtain lights](#curtain-lights). |
+| Matrix image scaling | fill | Matrix only: `fill` crops, `fit` adds black bars, `stretch` resizes to the panel grid. |
+| Re-apply last media on reconnect | off | Matrix only: cache the last encoded GIF in memory and upload/activate it after a reconnect. |
 
 The trade-off: the first command after an idle disconnect has to reconnect first, which takes
 1–2 seconds with a good signal and up to 30 with a weak one. If that's too slow, move a
@@ -537,7 +600,8 @@ Bluetooth proxy closer or set the delay to `0`.
 
 - **One controller at a time.** The light accepts one Bluetooth connection. Home Assistant
   lets go 30 seconds after the last command (by default); close the Surplife app before using
-  Home Assistant.
+  Home Assistant. Matrix panels keep their connection open and permanently hold one
+  connection slot while Home Assistant runs.
 - **Changes made in the app show up late**: on the next command or idle poll (every 5
   minutes by default), or within 15 seconds with the disconnect delay at `0`. While Home
   Assistant is connected, it also applies any state the light sends on its own (for example

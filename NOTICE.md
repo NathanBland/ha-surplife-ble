@@ -23,6 +23,24 @@ It uses service `FFFF`, write characteristic `FF01`, notify characteristic `FF02
 returns a JSON-wrapped 27-byte `EA 81` state. Its unknown layout is retained without
 assigning IOTBT mesh-address/mode bytes to model, firmware, or RGB fields.
 
+## IOTBT matrix panels
+
+Matrix protocol framing, the `EA 81` layout, the upload state machine, and the GIF safety
+encoder are based on `dsalaj/surplife-matrix-ble` (MIT, Copyright (c) 2026 Darjan Salaj).
+The 16-bit sequence framing and 96x16 sibling-device notes come from `lambdafu/surplife`
+(MIT, Copyright (c) 2026 Marcus Brinkmann). Full upstream copyright and permission notices
+for installed copies are in `custom_components/surplife_ble/THIRD_PARTY_NOTICES.md`; the
+bundled animation directory also carries `matrix_animations/LICENSE`.
+
+The hardware fixture in `tests/test_matrix_protocol.py` was captured from `IOTBT905`
+(product `0x00DD`, reporting 96x16) on 2026-12-28. The panel uses 16-bit sequence framing
+for requests and response packets beginning with `0x05`.
+
+The bundled files in `custom_components/surplife_ble/matrix_animations/`
+(`ambient_cyberpunk.gif`, `cybe_glitch.gif`, `test_rainbow.gif`) are copied from
+`dsalaj/surplife-matrix-ble` (MIT, Copyright (c) 2026 Darjan Salaj). The integration
+converts them dynamically to the panel geometry and device-safe frame limits.
+
 ## IOTBT curtain (product 0xC2)
 
 The curtain support (`core/curtain_c2.py`, `core/lz4_block.py`, `core/calibration.py`,

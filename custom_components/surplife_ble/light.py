@@ -158,6 +158,8 @@ SET_PIXELS_SCHEMA = {
     vol.Optional(ATTR_SPEED, default=DEFAULT_SPEED): _PERCENT,
     vol.Optional(ATTR_BRIGHTNESS): vol.All(vol.Coerce(int), vol.Range(min=1, max=255)),
 }
+
+
 def _seconds(value: Any) -> int:
     """Seconds from a number or an "HH:MM:SS" / "MM:SS" string."""
     if isinstance(value, bool):
@@ -216,7 +218,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
 
 
-
 # Every command goes over the light's one Bluetooth link.
 PARALLEL_UPDATES = 1
 
@@ -238,14 +239,12 @@ async def async_setup_entry(
             return
         added_segments = True
         async_add_entities(
-            SurplifeSegmentLight(coordinator, index)
-            for index in range(coordinator.segment_count)
+            SurplifeSegmentLight(coordinator, index) for index in range(coordinator.segment_count)
         )
 
     # Segment support is only known after the first poll identifies the lamp.
     entry.async_on_unload(coordinator.async_add_listener(_async_add_segments))
     _async_add_segments()
-
 
 
 def _is_star(coordinator: SurplifeCoordinator) -> bool:
@@ -271,6 +270,10 @@ class SurplifeLight(SurplifeEntity, LightEntity):
 
     def __init__(self, coordinator: SurplifeCoordinator, entry: SurplifeConfigEntry) -> None:
         super().__init__(coordinator)
+        if coordinator.is_matrix:
+            self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+            self._attr_color_mode = ColorMode.BRIGHTNESS
+            self._attr_supported_features = LightEntityFeature(0)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.address)},
             connections={(dr.CONNECTION_BLUETOOTH, coordinator.address)},
@@ -306,7 +309,13 @@ class SurplifeLight(SurplifeEntity, LightEntity):
         self._attr_color_mode = ColorMode.WHITE if is_white else ColorMode.RGB
         self._attr_assumed_state = state.assumed
         client = self.coordinator.client
-        if self.coordinator.is_curtain:
+        if self.coordinator.is_matrix:
+            self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+            self._attr_color_mode = ColorMode.BRIGHTNESS
+            self._attr_supported_features = LightEntityFeature(0)
+            self._attr_effect_list = None
+            self._attr_effect = None
+        elif self.coordinator.is_curtain:
             # The curtain is RGB-only, with built-in effects and an uploaded animation.
             self._attr_supported_color_modes = {ColorMode.RGB}
             self._attr_color_mode = ColorMode.RGB
@@ -326,7 +335,7 @@ class SurplifeLight(SurplifeEntity, LightEntity):
                 self._attr_effect = EFFECT_OFF
             else:
                 # A show started from the app or remote has no name we can know.
-                self._attr_effect = client.star_show if client is not None else None
+                self._attr_effect = getattr(client, "star_show", None)
         elif _supports_segments(self.coordinator):
             self._attr_supported_features = LightEntityFeature.EFFECT
             self._attr_effect_list = [
@@ -364,8 +373,10 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             self._attr_effect_list = None
             self._attr_effect = None
         advert = self.coordinator.advert_info
-        product_id = state.product_id if state.product_id is not None else (
-            advert.product_id if advert is not None else None
+        product_id = (
+            state.product_id
+            if state.product_id is not None
+            else (advert.product_id if advert is not None else None)
         )
         product = product_for(product_id) if product_id is not None else None
         attributes: dict[str, Any] = {}
@@ -387,6 +398,9 @@ class SurplifeLight(SurplifeEntity, LightEntity):
         self._attr_extra_state_attributes = attributes
         if product is not None:
             model = product.label
+        elif self.coordinator.is_matrix:
+            width, height = self.coordinator.matrix_grid_size
+            model = f"Surplife LED matrix {width}x{height}"
         elif self.coordinator.is_curtain and product_id is not None:
             model = f"Curtain lights (IOTBT, product {product_id:#04x})"
         elif state.model_num is not None:
@@ -413,8 +427,18 @@ class SurplifeLight(SurplifeEntity, LightEntity):
         brightness = (
             requested_brightness
             if requested_brightness is not None
-            else self.brightness if self.brightness is not None else 255
+            else self.brightness
+            if self.brightness is not None
+            else 255
         )
+        if self.coordinator.is_matrix:
+            if requested_brightness is not None:
+                if self.coordinator.data is not None and self.coordinator.data.power is False:
+                    await self.coordinator.async_set_power(True)
+                await self.coordinator.async_set_brightness(requested_brightness)
+            else:
+                await self.coordinator.async_set_power(True)
+            return
         if self.coordinator.is_curtain:
             await self._async_turn_on_curtain(requested_brightness, brightness, kwargs)
             return
@@ -423,8 +447,10 @@ class SurplifeLight(SurplifeEntity, LightEntity):
             # The star only plays its own shows; other lights' effects don't reach it.
             if effect not in SHOW_NAMES:
                 raise invalid("unknown_effect", f"unknown effect {effect}", effect=effect)
-            percent = None if requested_brightness is None else max(
-                1, round(requested_brightness / 255 * 100)
+            percent = (
+                None
+                if requested_brightness is None
+                else max(1, round(requested_brightness / 255 * 100))
             )
             await self.coordinator.async_play_star_show(effect, percent)
             return
@@ -749,14 +775,11 @@ class SurplifeLight(SurplifeEntity, LightEntity):
         else:
             raise invalid(
                 "no_picture_to_save",
-                "nothing to save: give a source picture, or upload one with "
-                "upload_animation first",
+                "nothing to save: give a source picture, or upload one with upload_animation first",
             )
         # Fail now, not when the effect is played, if the picture cannot be used.
         width, height = self.coordinator.curtain_grid_size
-        await animation.async_check_source(
-            self.hass, source, options, width=width, height=height
-        )
+        await animation.async_check_source(self.hass, source, options, width=width, height=height)
         await library.async_add(
             name,
             KIND_FRAMES,

@@ -40,12 +40,77 @@ async def async_setup_entry(
     @callback
     def _async_add_if_curtain() -> None:
         nonlocal added
-        if not added and coordinator.is_curtain:
+        if not added and coordinator.is_matrix:
+            added = True
+            async_add_entities([SurplifeMatrixScreen(coordinator)])
+        elif not added and coordinator.is_curtain:
             added = True
             async_add_entities([SurplifeScreen(coordinator)])
 
     entry.async_on_unload(coordinator.async_add_listener(_async_add_if_curtain))
     _async_add_if_curtain()
+
+
+class SurplifeMatrixScreen(SurplifeEntity, MediaPlayerEntity):
+    """Media playback for a Matrix panel; uploaded GIFs are encoded in the executor."""
+
+    _attr_translation_key = "matrix_screen"
+    _attr_supported_features = (
+        MediaPlayerEntityFeature.PLAY_MEDIA
+        | MediaPlayerEntityFeature.TURN_ON
+        | MediaPlayerEntityFeature.TURN_OFF
+        | MediaPlayerEntityFeature.BROWSE_MEDIA
+    )
+
+    def __init__(self, coordinator: SurplifeCoordinator) -> None:
+        super().__init__(coordinator, "_screen")
+        self._async_update_attrs()
+
+    @callback
+    def _async_update_attrs(self) -> None:
+        state: LightState | None = self.coordinator.data
+        if state is not None and state.power is False:
+            self._attr_state = MediaPlayerState.OFF
+        elif self.coordinator.matrix_media_active:
+            self._attr_state = MediaPlayerState.PLAYING
+        else:
+            self._attr_state = MediaPlayerState.ON
+        self._attr_media_title = self.coordinator.matrix_media_title
+
+    async def async_turn_on(self) -> None:
+        await self.coordinator.async_set_power(True)
+
+    async def async_turn_off(self) -> None:
+        await self.coordinator.async_set_power(False)
+
+    async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
+        """Resolve an image or GIF, encode it, and upload it to the Matrix panel."""
+        if not animation.is_supported_media_type(media_type):
+            raise invalid(
+                "unsupported_media_type",
+                f"unsupported media type {media_type!r}: use an image/* type or url",
+                media_type=media_type,
+            )
+        source = await animation.async_resolve_media(self.hass, media_id, self.entity_id)
+        try:
+            await self.coordinator.async_upload_matrix_media(source.data, source.name)
+        except (RuntimeError, ValueError, OSError, TimeoutError) as err:
+            raise command_error(err) from err
+
+    async def async_browse_media(
+        self, media_content_type: str | None = None, media_content_id: str | None = None
+    ) -> BrowseMedia:
+        """Browse media sources, showing only images."""
+        return await media_source.async_browse_media(
+            self.hass,
+            media_content_id,
+            content_filter=lambda item: item.media_content_type.startswith("image/"),
+        )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._async_update_attrs()
+        self.async_write_ha_state()
 
 
 class SurplifeScreen(SurplifeEntity, MediaPlayerEntity):
@@ -104,9 +169,7 @@ class SurplifeScreen(SurplifeEntity, MediaPlayerEntity):
         except (RuntimeError, ValueError, OSError, TimeoutError) as err:
             raise command_error(err) from err
 
-    async def async_play_media(
-        self, media_type: str, media_id: str, **kwargs: Any
-    ) -> None:
+    async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
         """Upload an image or GIF (media source, http(s) URL or allowed path) and play it."""
         if not animation.is_supported_media_type(media_type):
             raise invalid(
