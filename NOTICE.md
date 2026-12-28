@@ -36,10 +36,16 @@ The hardware fixture in `tests/test_matrix_protocol.py` was captured from `IOTBT
 (product `0x00DD`, reporting 96x16) on 2026-12-28. The panel uses 16-bit sequence framing
 for requests and response packets beginning with `0x05`.
 
-The bundled files in `custom_components/surplife_ble/matrix_animations/`
-(`ambient_cyberpunk.gif`, `cybe_glitch.gif`, `test_rainbow.gif`) are copied from
-`dsalaj/surplife-matrix-ble` (MIT, Copyright (c) 2026 Darjan Salaj). The integration
-converts them dynamically to the panel geometry and device-safe frame limits.
+The bundled files in `custom_components/surplife_ble/matrix_animations/` are derived from
+`dsalaj/surplife-matrix-ble` (MIT, Copyright (c) 2026 Darjan Salaj):
+`ambient_cyberpunk.gif`, `cybe_glitch.gif` and `test_rainbow.gif` are copied from its
+`animations/` directory. `wobble_rainbow.gif` is an additional 60-frame wobbling rainbow
+at 100 ms per frame derived from the same rainbow pattern. `game_of_life.gif` and the ten
+procedural effects (`inferno.gif`, `plasma.gif`, `digital_rain.gif`, `warp_starfield.gif`,
+`neon_tunnel.gif`, `aurora.gif`, `fireworks.gif`, `synthwave_grid.gif`, `equalizer.gif`,
+`lava_lamp.gif`) are generated for this repository by
+`scripts/generate_matrix_animations.py`. The integration converts the sources dynamically
+to the panel geometry and device-safe limits.
 
 ## IOTBT curtain (product 0xC2)
 

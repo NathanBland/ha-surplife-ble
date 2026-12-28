@@ -233,6 +233,18 @@ async def test_matrix_full_ha_entities_services_options_and_unload(
         "Ambient cyberpunk",
         "CYBE glitch",
         "Test rainbow",
+        "Wobble rainbow",
+        "Game of Life",
+        "Inferno",
+        "Plasma Dream",
+        "Digital Rain",
+        "Warp Starfield",
+        "Neon Tunnel",
+        "Aurora",
+        "Fireworks",
+        "Synthwave Grid",
+        "Equalizer",
+        "Lava Lamp",
     ]
     await animation_select.async_select_option("Test rainbow")
     assert coordinator.matrix_media_active

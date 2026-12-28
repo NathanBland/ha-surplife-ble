@@ -383,7 +383,7 @@ A supported matrix panel gets five entities on one device:
 | Light | Power and brightness only |
 | Matrix screen (media player) | Encodes and uploads images and GIFs |
 | Animation speed (number) | GIF playback speed, 1 to 100 |
-| Matrix animation (select) | Plays one of the three bundled animations |
+| Matrix animation (select) | Plays one of the fifteen bundled animations |
 | Clock style (select) | One of the panel's eight firmware clock styles |
 
 The config flow stores the panel geometry reported by its init handshake. For example,
@@ -414,18 +414,25 @@ activated without retransmitting the file. The buffer is memory-only and does no
 Home Assistant restart.
 
 **Bundled animations.** The animation selector includes `Ambient cyberpunk`, `CYBE glitch`
-and `Test rainbow` from [dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble).
-The sources are 90x12 examples; the integration converts them to the reported panel size
-and decimates the two 90-frame loops to the firmware limit of 60 frames. All three are MIT
-licensed, Copyright (c) 2026 Darjan Salaj, and are stored under
-`custom_components/surplife_ble/matrix_animations/` with attribution in `NOTICE.md`.
+and `Test rainbow` from [dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble),
+plus `Wobble rainbow`, an additional 60-frame rainbow with randomly directed wave motion
+at 100 ms per frame, and `Game of Life`, a 60-frame toroidal cellular-automaton loop with
+gliders and a period of exactly 60 generations. Both additional loops run at the firmware-safe
+10 FPS limit. Ten further procedural effects cover popular matrix motifs: `Inferno`,
+`Plasma Dream`, `Digital Rain`, `Warp Starfield`, `Neon Tunnel`, `Aurora`, `Fireworks`,
+`Synthwave Grid`, `Equalizer` and `Lava Lamp`. They are generated deterministically by
+`scripts/generate_matrix_animations.py`. The sources are 90x12; the integration converts
+them to the reported panel size and decimates the two 90-frame loops to the firmware limit
+of 60 frames. The first four are MIT licensed, Copyright (c) 2026 Darjan Salaj; all are
+stored under `custom_components/surplife_ble/matrix_animations/` with attribution in
+`NOTICE.md`.
 
 **Clock and speed.** Selecting a clock style leaves media mode. Speed changes are sent to
 the panel and shown optimistically; the protocol does not acknowledge `EA 07`. Persistent
 playlists and text rendering are not part of Matrix support yet.
 
-**Credits.** Matrix framing, the upload state machine, GIF safety rules, bundled animations
-and the original 90x12 driver come from
+**Credits.** Matrix framing, the upload state machine, GIF safety rules, the first four
+bundled animations and the original 90x12 driver come from
 [dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble) (MIT).
 The 16-bit sequence framing and protocol documentation for 96x16 sibling panels come from
 [lambdafu/surplife](https://github.com/lambdafu/surplife) (MIT). Thank you to Darjan Salaj

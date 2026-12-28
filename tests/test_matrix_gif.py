@@ -313,7 +313,23 @@ def test_inspect_gif_reports_all_envelope_violations_and_dimension_mismatch() ->
 
 @pytest.mark.parametrize(
     "filename",
-    ["ambient_cyberpunk.gif", "cybe_glitch.gif", "test_rainbow.gif"],
+    [
+        "ambient_cyberpunk.gif",
+        "cybe_glitch.gif",
+        "test_rainbow.gif",
+        "wobble_rainbow.gif",
+        "game_of_life.gif",
+        "inferno.gif",
+        "plasma.gif",
+        "digital_rain.gif",
+        "warp_starfield.gif",
+        "neon_tunnel.gif",
+        "aurora.gif",
+        "fireworks.gif",
+        "synthwave_grid.gif",
+        "equalizer.gif",
+        "lava_lamp.gif",
+    ],
 )
 def test_bundled_reference_animation_converts_to_safe_panel_gif(filename: str) -> None:
     root = Path(__file__).parents[1] / "custom_components" / "surplife_ble" / "matrix_animations"
@@ -322,6 +338,14 @@ def test_bundled_reference_animation_converts_to_safe_panel_gif(filename: str) -
     assert (source_report.width, source_report.height) == (90, 12)
     assert source_report.global_color_table
     assert source_report.local_color_tables == 0
+    if filename in ("ambient_cyberpunk.gif", "cybe_glitch.gif"):
+        assert source_report.frames == 90
+    elif filename == "test_rainbow.gif":
+        assert source_report.frames == 24
+        assert source_report.min_frame_delay_ms == 120
+    else:
+        assert source_report.frames == 60
+        assert source_report.min_frame_delay_ms == 100
     output = gif.encode_image(source, 96, 16, "fill")
     report = gif.inspect_gif(output, width=96, height=16)
     assert report.ok
