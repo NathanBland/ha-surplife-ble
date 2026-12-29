@@ -35,8 +35,10 @@
   an automation.
 - 🖼️ **Curtain lights:** show pictures and GIFs on the 20×20 grid and keep a
   library of animations in Home Assistant.
+- **Matrix panels:** show firmware-safe images and GIFs, change brightness, GIF speed and
+  clock style over one persistent Bluetooth session.
 - 📶 **Plays nicely with the Surplife app.** Home Assistant lets go of the light when idle, so
-  the app can still connect.
+  the app can still connect. Matrix panels are the exception and keep their session open.
 
 ## Contents
 
@@ -47,6 +49,7 @@
   - [Segment lamps: presets, segments and animations](#segment-lamps)
   - [Saved effects](#saved-effects)
   - [Curtain lights](#curtain-lights)
+  - [Matrix panels](#matrix-panels)
 - [Examples](#examples)
 - [Automation triggers and conditions](#automation-triggers-and-conditions)
 - [Actions reference](#actions-reference)
@@ -64,6 +67,7 @@
 | Idena 30521 / `DUL100LRGBRCT` 100 LED RGB string (Surplife app) | 170 | Power, color, white, brightness, segments, presets, animations, app scenes | ✅ Confirmed on hardware |
 | Folhuinsop 48 LED Bethlehem star tree topper (`IOTBT17E`) | 2 (advertised as 514) | Power, color, white, brightness, the app's 101 shows | ✅ Confirmed on hardware, no segments ([#18](https://github.com/NathanBland/ha-surplife-ble/issues/18)) |
 | IOTBT curtain lights (for example `IOTBT437`, `IOTBT784`) | 0xC2 (194) | Power, color, brightness, effects, pictures and GIFs, saved effects | ✅ Confirmed on hardware |
+| Surplife LED matrix panel (`IOTBT905`) | 0x00DD (221) | Power, brightness, images/GIFs, speed, clock style | Confirmed on hardware; reports a 96x16 grid |
 | Curtain lights with the same app protocol (20x20 grid) | 113, 123, 172, 173, 230, 247, 555, 569, 600, 610, 611, 612, 617, 625, 626, 627, 629, 640, 641, 651, 653, 654, 655, 665, 668, 669, 670, 671 | As above | ⚠️ Experimental, untested |
 | Curtain lights with other grid sizes (13x10 to 48x16) | 97, 111, 112, 117, 136, 137, 138, 199, 234, 235, 236, 516, 525, 570, 603, 606 | As above | ⚠️ Experimental; grids other than 20x20 are untested |
 
@@ -285,11 +289,11 @@ data:
 ### Curtain lights
 
 > [!NOTE]
-> Curtain support comes from Olliver Schinagl's work. Product
-> `0xC2` (`194`) is confirmed on hardware (`IOTBT437`, `IOTBT784`), though not by this
-> project's maintainer (no curtain here). The other curtain product IDs and grid sizes other
-> than 20×20 come from the Surplife app's device table and are untested. Please share what
-> works, and what doesn't, in the [issues](https://github.com/NathanBland/ha-surplife-ble/issues).
+> Product `0xC2` (`194`) is confirmed on hardware (`IOTBT437`, `IOTBT784`), though not by
+> this project's maintainer (no curtain here). The other curtain product IDs and grid sizes
+> other than 20×20 come from the Surplife app's device table and are untested. Please share
+> what works, and what doesn't, in the
+> [issues](https://github.com/NathanBland/ha-surplife-ble/issues).
 
 A curtain gets four entities on one device:
 
@@ -369,6 +373,80 @@ doc has more detail.
 | 2 and up | Hold frame 1 |
 
 </details>
+
+### Matrix panels
+
+A supported matrix panel gets five entities on one device:
+
+| Entity | What it does |
+| --- | --- |
+| Light | Power and brightness only |
+| Matrix screen (media player) | Encodes and uploads images and GIFs |
+| Animation speed (number) | GIF playback speed, 1 to 100 |
+| Matrix animation (select) | Plays one of the eighteen bundled animations |
+| Clock style (select) | One of the panel's eight firmware clock styles |
+
+The config flow stores the panel geometry reported by its init handshake. For example,
+`IOTBT905` (product `0x00DD`) reports **96x16**. Images are scaled dynamically to the reported
+grid, so other sizes in the same protocol family use the same code path.
+
+**Show a picture or GIF.** Use the media player's media browser, or call
+`media_player.play_media` with a media-source item, an `http(s)` URL (5 MB at most), or a file
+in an allowed directory. The conversion runs outside the event loop and enforces the
+firmware-safe envelope: one global palette, at most 60 frames, at least 100 ms per frame,
+and at most 52 KiB. Choose `fill`, `fit` or `stretch` in the Matrix options. Unsupported,
+corrupt or impossible inputs fail with an error before anything is uploaded.
+
+**Persistent connection and Bluetooth slots.** Matrix firmware can freeze after roughly
+6-7 separate BLE connections per power cycle. The integration therefore keeps one
+long-lived connection open instead of disconnecting when idle or polling periodically. On a
+dropped link it waits with exponential backoff and performs a fresh init handshake on
+reconnect. After five failed connection attempts it enters a 15-minute cooldown before
+trying again; while no connectable BLE route is advertised it waits without opening
+connections. While Home Assistant is running, a Matrix panel therefore permanently occupies
+one of an ESPHome Bluetooth proxy's three active connection slots. Close the Surplife app
+before adding the panel and leave enough proxy capacity for other Bluetooth devices.
+
+**RAM-only uploads.** Uploaded content is lost when the panel loses power. Enable
+**Re-apply last media on reconnect** to keep the encoded GIF in memory and send it again
+after a reconnect. The panel's cache check still runs first, so unchanged content is
+activated without retransmitting the file. The buffer is memory-only and does not survive a
+Home Assistant restart.
+
+**Bundled animations.** Every bundled Matrix animation is 60 frames at 100 ms per frame:
+a seamless 6-second loop at 10 fps. The stored sources are 90x12 and the integration converts
+them to the panel's reported grid. `Ambient cyberpunk` and `CYBE glitch` were resampled from
+90 to 60 frames; the other sixteen loops are generated locally or bundled as 60-frame sources.
+
+| Animation | Preview | What it does |
+|---|---|---|
+| Ambient cyberpunk | <img src="docs/images/matrix-animations/ambient-cyberpunk.gif" width="270" alt="Ambient cyberpunk preview"> | A neon cyberpunk cityscape glows and shifts. |
+| CYBE glitch | <img src="docs/images/matrix-animations/cybe-glitch.gif" width="270" alt="CYBE glitch preview"> | A glitchy neon CYBE sequence flashes across the grid. |
+| Wobble rainbow | <img src="docs/images/matrix-animations/wobble-rainbow.gif" width="270" alt="Wobble rainbow preview"> | Rainbow bands wobble and ripple across the panel. |
+| Rainbow Flow | <img src="docs/images/matrix-animations/rainbow-flow.gif" width="270" alt="Rainbow Flow preview"> | A smooth rainbow streams diagonally across the panel. |
+| Rainbow Wave | <img src="docs/images/matrix-animations/rainbow-wave.gif" width="270" alt="Rainbow Wave preview"> | Layered rainbow waves bend and breathe. |
+| Rainbow Prism | <img src="docs/images/matrix-animations/rainbow-prism.gif" width="270" alt="Rainbow Prism preview"> | Concentric prismatic rings pulse outward from the center. |
+| Rainbow Pulse | <img src="docs/images/matrix-animations/rainbow-pulse.gif" width="270" alt="Rainbow Pulse preview"> | Bright rainbow bands sweep past dark gaps. |
+| Game of Life | <img src="docs/images/matrix-animations/game-of-life.gif" width="270" alt="Game of Life preview"> | A 60-generation toroidal cellular automaton with gliders. |
+| Inferno | <img src="docs/images/matrix-animations/inferno.gif" width="270" alt="Inferno preview"> | Flickering flames and rising sparks. |
+| Plasma Dream | <img src="docs/images/matrix-animations/plasma-dream.gif" width="270" alt="Plasma Dream preview"> | Layered rainbow plasma drifts and swirls. |
+| Digital Rain | <img src="docs/images/matrix-animations/digital-rain.gif" width="270" alt="Digital Rain preview"> | Glowing green columns of falling digital rain. |
+| Warp Starfield | <img src="docs/images/matrix-animations/warp-starfield.gif" width="270" alt="Warp Starfield preview"> | Stars streak outward through a warp tunnel. |
+| Neon Tunnel | <img src="docs/images/matrix-animations/neon-tunnel.gif" width="270" alt="Neon Tunnel preview"> | Pulsing neon rings and spokes race through a tunnel. |
+| Aurora | <img src="docs/images/matrix-animations/aurora.gif" width="270" alt="Aurora preview"> | Green and blue aurora curtains shimmer under stars. |
+| Fireworks | <img src="docs/images/matrix-animations/fireworks.gif" width="270" alt="Fireworks preview"> | Rockets rise and burst into colorful fireworks. |
+| Synthwave Grid | <img src="docs/images/matrix-animations/synthwave-grid.gif" width="270" alt="Synthwave Grid preview"> | A neon sunset, stars and a moving perspective grid. |
+| Equalizer | <img src="docs/images/matrix-animations/equalizer.gif" width="270" alt="Equalizer preview"> | Colorful equalizer bars bounce in rhythm. |
+| Lava Lamp | <img src="docs/images/matrix-animations/lava-lamp.gif" width="270" alt="Lava Lamp preview"> | Glowing lava blobs drift and merge. |
+
+The previews are rendered from the bundled assets and show the 90×12 source scaled up; the
+panel scales them to its reported geometry.
+
+**Clock and speed.** Selecting a clock style leaves media mode. The speed slider shows the
+panel-reported value until you set it or upload media. Uploads and media re-applies use
+speed 100 until the speed number is set; speed changes are sent to the panel and shown
+optimistically, and the protocol does not acknowledge `EA 07`. Persistent playlists and text
+rendering are not part of Matrix support yet.
 
 ## Examples
 
@@ -528,6 +606,8 @@ apply at once, without a reload.
 | Idle poll interval | 5 min | While disconnected, reconnect this often to read the light's state, so changes from the app, a remote or a power cut show up. `0` turns it off. |
 | Strip color order | RGB (normal) | For a light whose controller drives the channels in the wrong order, so red comes out green. Pick the pair that is swapped and colors come out right, on every codec and including presets, animations and saved app scenes. Not offered for curtains, which have their own color gains below. |
 | Controller side, Upside down, color gains, gamma | — | Curtains only, see [Curtain lights](#curtain-lights). |
+| Matrix image scaling | fill | Matrix only: `fill` crops, `fit` adds black bars, `stretch` resizes to the panel grid. |
+| Re-apply last media on reconnect | off | Matrix only: cache the last encoded GIF in memory and upload/activate it after a reconnect. |
 
 The trade-off: the first command after an idle disconnect has to reconnect first, which takes
 1–2 seconds with a good signal and up to 30 with a weak one. If that's too slow, move a
@@ -537,7 +617,8 @@ Bluetooth proxy closer or set the delay to `0`.
 
 - **One controller at a time.** The light accepts one Bluetooth connection. Home Assistant
   lets go 30 seconds after the last command (by default); close the Surplife app before using
-  Home Assistant.
+  Home Assistant. Matrix panels keep their connection open and permanently hold one
+  connection slot while Home Assistant runs.
 - **Changes made in the app show up late**: on the next command or idle poll (every 5
   minutes by default), or within 15 seconds with the disconnect delay at `0`. While Home
   Assistant is connected, it also applies any state the light sends on its own (for example
@@ -635,11 +716,55 @@ Pull requests are welcome. The repository also has `ble-rgb`, a command-line too
 exploring the lights' protocol. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup,
 tests and the protocol investigation workflow.
 
-## Credits and license
+## Copyright notices
 
-- Curtain support is based on [Olliver Schinagl's](https://github.com/oliv3r) curtain work
-  (MIT). See [NOTICE.md](NOTICE.md) for all sources.
-- Released under the [MIT license](LICENSE).
+- Project code and documentation: Copyright (c) 2026 Nathan Bland. Released under the MIT
+  license; see [LICENSE](LICENSE).
+- Matrix protocol framing, initialization, upload state machine, GIF safety encoder, and the
+  `Ambient cyberpunk` and `CYBE glitch` animations are based on
+  [dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble) (MIT):
+  Copyright (c) 2026 Darjan Salaj.
+- Matrix animation modifications and additional animations: Copyright (c) 2026 Philipp
+  Deppenwiese.
+- The 16-bit sequence framing and protocol notes for 96x16 sibling panels are based on
+  [lambdafu/surplife](https://github.com/lambdafu/surplife) (MIT): Copyright (c) 2026 Marcus
+  Brinkmann.
+- Curtain support is based on [Olliver Schinagl's curtain work](https://github.com/oliv3r/ha-surplife-ble)
+  (branch `iotbt-curtain-c2`, MIT).
+- Protocol research acknowledgements: `lightinglibs/flux_led` (LGPL-3.0),
+  `Bluetooth-Devices/led-ble`, `rabidpaperclip/magichome2-ble` (MIT), and
+  `8none1/lednetwf_ble` (MIT).
+
+A packaged copy of the third-party notices ships with the integration in
+`custom_components/surplife_ble/THIRD_PARTY_NOTICES.md`. The MIT License below applies to
+this project and the MIT-licensed portions above:
+
+```text
+MIT License
+
+Copyright (c) 2026 Nathan Bland
+Copyright (c) 2026 Darjan Salaj
+Copyright (c) 2026 Philipp Deppenwiese
+Copyright (c) 2026 Marcus Brinkmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 This project is not affiliated with, endorsed by or connected to Surplife, MagicHome or
 MIHEAL. All product names and trademarks belong to their owners.

@@ -16,8 +16,19 @@
       }
     },
     "media_player": {
+      "matrix_screen": {
+        "default": "mdi:led-strip-variant"
+      },
       "screen": {
         "default": "mdi:television-ambient-light"
+      }
+    },
+    "select": {
+      "matrix_animation": {
+        "default": "mdi:animation-play"
+      },
+      "matrix_clock": {
+        "default": "mdi:clock-digital"
       }
     },
     "number": {

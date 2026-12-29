@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,14 @@ def test_manifest_is_local_polling_with_bluetooth_discovery() -> None:
     assert "codeowners" in manifest
     assert "issue_tracker" in manifest
     assert "bleak-retry-connector" in " ".join(manifest["requirements"])
+
+
+def test_pillow_requirement_has_no_major_cap() -> None:
+    manifest = json.loads((INTEGRATION / "manifest.json").read_text(encoding="utf-8"))
+    pillow = next(req for req in manifest["requirements"] if req.startswith("Pillow"))
+    assert pillow == "Pillow>=11.3.0"
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "Pillow>=11.3.0" in pyproject["project"]["dependencies"]
 
 
 def test_home_assistant_modules_parse_without_importing_home_assistant() -> None:

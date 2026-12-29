@@ -12,6 +12,7 @@ license = "MIT"
 authors = [{ name = "Nathan Bland" }]
 dependencies = [
   "bleak>=2.0,<4",
+  "Pillow>=11.3.0",
 ]
 
 [project.optional-dependencies]
@@ -20,11 +21,9 @@ reference = [
   "led-ble==1.1.11",
 ]
 curtain = [
-  "Pillow",
 ]
 test = [
   "lz4",
-  "Pillow",
   "pytest>=8.4",
   "pytest-asyncio>=1.1",
   "ruff>=0.12",
@@ -37,6 +36,12 @@ ble-rgb = "surplife_ble.cli:main"
 where = ["src", "."]
 include = ["surplife_ble*", "custom_components.surplife_ble*"]
 namespaces = true
+
+[tool.setuptools.package-data]
+"custom_components.surplife_ble" = [
+  "matrix_animations/*.gif",
+  "THIRD_PARTY_NOTICES.md",
+]
 
 [tool.pytest.ini_options]
 addopts = "-q"

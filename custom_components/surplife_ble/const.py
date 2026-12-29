@@ -3,8 +3,8 @@
 from datetime import timedelta
 
 DOMAIN = "surplife_ble"
-# The media_player, image and number platforms add entities only for curtains.
-PLATFORMS = ["event", "image", "light", "media_player", "number"]
+# Media, image, number and select platforms add entities by resolved device type.
+PLATFORMS = ["event", "image", "light", "media_player", "number", "select"]
 
 # Fired on the bus when a light changes without Home Assistant asking: its
 # button, a remote or the Surplife app. Data: device_id and type (EXTERNAL_TYPES).
@@ -46,3 +46,16 @@ CALIBRATION_OPTIONS = (CONF_RED_GAIN, CONF_GREEN_GAIN, CONF_BLUE_GAIN, CONF_GAMM
 CONF_CONTROLLER_SIDE = "controller_side"
 CONF_FLIP = "flip"
 ORIENTATION_OPTIONS = (CONF_CONTROLLER_SIDE, CONF_FLIP)
+
+# Matrix panels keep a persistent connection and persist their probed geometry.
+CONF_DEVICE_TYPE = "device_type"
+DEVICE_TYPE_AUTO = "auto"
+DEVICE_TYPE_MATRIX = "matrix"
+CONF_MATRIX_WIDTH = "matrix_width"
+CONF_MATRIX_HEIGHT = "matrix_height"
+CONF_MATRIX_PRODUCT_ID = "matrix_product_id"
+CONF_MATRIX_SCALE_MODE = "matrix_scale_mode"
+DEFAULT_MATRIX_SCALE_MODE = "fill"
+CONF_MATRIX_REAPPLY_MEDIA = "matrix_reapply_media"
+MATRIX_SCALE_MODES = ("fill", "fit", "stretch")
+MATRIX_CLOCK_STYLES = tuple(range(8))

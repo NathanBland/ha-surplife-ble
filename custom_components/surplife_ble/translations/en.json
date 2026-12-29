@@ -7,6 +7,7 @@
     "error": {
       "cannot_connect": "Failed to connect to the device.",
       "device_not_found": "Device not found. Make sure it is powered on and in range.",
+      "not_a_matrix": "This device did not identify as a supported Surplife LED matrix panel.",
       "unknown": "An unknown error occurred."
     },
     "step": {
@@ -15,7 +16,11 @@
         "description": "Choose a discovered device from the list, or select manual entry.",
         "data": {
           "address": "Device",
-          "name": "Name"
+          "name": "Name",
+          "device_type": "Device type"
+        },
+        "data_description": {
+          "device_type": "Keep automatic detection, or choose Matrix panel to run the panel handshake during setup."
         }
       },
       "manual": {
@@ -23,7 +28,11 @@
         "description": "Enter the Bluetooth address (MAC or UUID) of your device. You can find it with a BLE scanner app or the ble-rgb scan command.",
         "data": {
           "address": "Bluetooth address",
-          "name": "Name"
+          "name": "Name",
+          "device_type": "Device type"
+        },
+        "data_description": {
+          "device_type": "Keep automatic detection, or choose Matrix panel to run the panel handshake during setup."
         }
       },
       "reconfigure": {
@@ -67,11 +76,24 @@
           "flip": "Swap top and bottom for a curtain that hangs upside down.",
           "color_swap": "Set this when colors come out wrong: red showing as green means the light is wired GRB while its controller assumes RGB. The correction is applied to everything Home Assistant sends and reads back, including presets, animations and scenes, but not to what the light's own remote control does. Fixing the color order in the vendor app instead corrects the remote too."
         }
+      },
+      "matrix": {
+        "title": "Surplife Matrix options",
+        "description": "Configure image conversion and reconnect behaviour for this LED matrix panel.",
+        "data": {
+          "matrix_scale_mode": "Image scaling",
+          "matrix_reapply_media": "Re-apply last media on reconnect"
+        },
+        "data_description": {
+          "matrix_scale_mode": "fill crops to the panel, fit adds black bars, stretch distorts the picture to the panel size.",
+          "matrix_reapply_media": "Upload the last GIF again after a reconnect. The panel then checks its RAM cache, so unchanged content is activated without retransmitting it."
+        }
       }
     },
     "error": {
       "invalid_calibration": "The values are outside the allowed range.",
-      "invalid_orientation": "Choose left or right for the controller side."
+      "invalid_orientation": "Choose left or right for the controller side.",
+      "invalid_scale_mode": "Choose fill, fit or stretch."
     }
   },
   "services": {
@@ -324,8 +346,19 @@
       }
     },
     "media_player": {
+      "matrix_screen": {
+        "name": "Matrix screen"
+      },
       "screen": {
         "name": "Screen"
+      }
+    },
+    "select": {
+      "matrix_animation": {
+        "name": "Matrix animation"
+      },
+      "matrix_clock": {
+        "name": "Clock style"
       }
     },
     "number": {
@@ -435,6 +468,10 @@
     "unsupported_product": {
       "title": "{name} is an unknown Surplife product",
       "description": "{name} reports product ID {product_id} (version {version}), which the Surplife app's product list doesn't have. It may work only partly. Please open an issue with the light's diagnostics so it can be added."
+    },
+    "matrix_reconnect_stopped": {
+      "title": "{name} stopped reconnecting",
+      "description": "Automatic reconnection to {name} stopped after {attempts} failed connection attempts. Make sure no other phone or app is connected, and power-cycle the panel if it still does not respond. Then send a command or reload the integration to try again."
     }
   },
   "device_automation": {

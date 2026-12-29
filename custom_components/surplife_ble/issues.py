@@ -26,12 +26,15 @@ NO_CONNECTABLE_ROUTE = "no_connectable_route"
 OUT_OF_CONNECTION_SLOTS = "out_of_connection_slots"
 # The light advertises a product ID the app's catalog doesn't have.
 UNSUPPORTED_PRODUCT = "unsupported_product"
+# A Matrix panel's firmware stopped answering after repeated connection attempts.
+MATRIX_RECONNECT_STOPPED = "matrix_reconnect_stopped"
 
 ISSUES = (
     NO_CONNECTABLE_SCANNER,
     NO_CONNECTABLE_ROUTE,
     OUT_OF_CONNECTION_SLOTS,
     UNSUPPORTED_PRODUCT,
+    MATRIX_RECONNECT_STOPPED,
 )
 _ROUTE_ISSUES = (NO_CONNECTABLE_SCANNER, NO_CONNECTABLE_ROUTE)
 

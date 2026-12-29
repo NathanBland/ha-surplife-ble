@@ -77,6 +77,20 @@ def _diagnostics(entry: SurplifeConfigEntry) -> dict[str, Any]:
             "pixel_mode": state.pixel_mode if state else None,
         },
         "curtain": coordinator.is_curtain,
+        "matrix": (
+            {
+                "grid_size": list(coordinator.matrix_grid_size),
+                "speed": coordinator.matrix_speed,
+                "clock_style": coordinator.matrix_clock_style,
+                "media_title": coordinator.matrix_media_title,
+                "media_active": coordinator.matrix_media_active,
+                "has_cached_media": coordinator.matrix_has_cached_media,
+                "scale_mode": coordinator.matrix_scale_mode,
+                "reapply_last_media": coordinator.matrix_reapply_media,
+            }
+            if coordinator.is_matrix
+            else None
+        ),
         "advertisement": {
             "product_id": coordinator.advert_info.product_id,
             "firmware_version": coordinator.advert_info.firmware_version,

@@ -9,7 +9,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
@@ -29,16 +29,25 @@ from .const import (
     CALIBRATION_OPTIONS,
     CONF_COLOR_SWAP,
     CONF_CONTROLLER_SIDE,
+    CONF_DEVICE_TYPE,
     CONF_DISCONNECT_DELAY,
     CONF_FLIP,
     CONF_IDLE_POLL_INTERVAL,
+    CONF_MATRIX_HEIGHT,
+    CONF_MATRIX_PRODUCT_ID,
+    CONF_MATRIX_REAPPLY_MEDIA,
+    CONF_MATRIX_SCALE_MODE,
+    CONF_MATRIX_WIDTH,
     DEFAULT_COLOR_SWAP,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
+    DEFAULT_MATRIX_SCALE_MODE,
+    DEVICE_TYPE_MATRIX,
     EVENT_EXTERNAL_CHANGE,
     EXTERNAL_CHANGED,
     EXTERNAL_TURNED_OFF,
     EXTERNAL_TURNED_ON,
+    MATRIX_SCALE_MODES,
     UPDATE_INTERVAL,
 )
 from .core import curtain_c2
@@ -54,6 +63,8 @@ from .core.animations import (
 from .core.calibration import IDENTITY, CalibrationError, ColorCalibration
 from .core.client import ControlLocked, LightClient
 from .core.library import FrameOptions, upload_digest
+from .core.matrix_client import MatrixClient
+from .core.matrix_gif import ScaleMode, encode_image
 from .core.models import LightState, apply_assumed_rgb, rgb_state_matches
 from .core.moods import mood_named
 from .core.pixels import PixelCommand
@@ -62,7 +73,12 @@ from .core.products import curtain_grid_size as product_curtain_grid_size
 from .core.products import product_for
 from .core.protocol import COLOR_SWAPS, IOTBT_PIXEL_POINTS
 from .errors import locked
-from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
+from .issues import (
+    MATRIX_RECONNECT_STOPPED,
+    OUT_OF_CONNECTION_SLOTS,
+    UNSUPPORTED_PRODUCT,
+    async_set_issue,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -82,7 +98,7 @@ _OPERATION_TIMEOUT_SECONDS = 15.0
 # waits 1.25 s after each (twice when a reply needs confirming), so it needs
 # a larger budget than a resolved query.
 _PROBE_TIMEOUT_SECONDS = 60.0
-# A curtain upload waits up to 4 s for each of up to 131 acknowledgements.
+# Curtain and Matrix uploads have bounded per-step waits; this is the outer guard.
 _UPLOAD_TIMEOUT_SECONDS = 600.0
 _DISCONNECT_TIMEOUT_SECONDS = 10.0
 # Upper bound for one connection attempt. bleak_retry_connector retries a
@@ -111,6 +127,23 @@ _PROBE_BACKOFF_MAX_SECONDS = 300.0
 # State frames that arrive this soon after a poll or command are late replies to
 # it, not something the lamp sent on its own, so they are not treated as pushes.
 _PUSH_QUIET_SECONDS = 1.0
+_MATRIX_RECONNECT_BASE_SECONDS = 15.0
+_MATRIX_RECONNECT_MAX_SECONDS = 300.0
+_MATRIX_RECONNECT_MAX_FAILURES = 3
+_MATRIX_RECONNECT_IDLE_SECONDS = 60.0
+_MATRIX_RECONNECT_COOLDOWN_SECONDS = 900.0
+_MATRIX_COMMAND_TIMEOUT_SECONDS = 20.0
+
+
+def matrix_backoff_delay(failure: int) -> float:
+    """Bounded exponential backoff; one connection attempt per delay."""
+    exponent = max(0, failure - 1)
+    return float(
+        min(
+            _MATRIX_RECONNECT_BASE_SECONDS * 2**exponent,
+            _MATRIX_RECONNECT_MAX_SECONDS,
+        )
+    )
 
 
 def _failure_reason(err: BaseException) -> str:
@@ -118,6 +151,7 @@ def _failure_reason(err: BaseException) -> str:
     if isinstance(err, TimeoutError) and not str(err):
         return "the light did not answer in time"
     return str(err) or type(err).__name__
+
 
 class ConnectionFailed(UpdateFailed):
     """Connecting to the device failed or took too long."""
@@ -146,17 +180,30 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._idle_poll_minutes: int = max(
             0, int(options.get(CONF_IDLE_POLL_INTERVAL, DEFAULT_IDLE_POLL_INTERVAL))
         )
+        self._entry_matrix = entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_MATRIX
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=entry.title,
-            update_interval=self._poll_interval(),
+            update_interval=None if self._entry_matrix else self._poll_interval(),
             # BLE devices can't handle concurrent commands — serialize per device
             always_update=False,
         )
         self.address: str = entry.data[CONF_ADDRESS]
-        self.client: LightClient | None = None
+        self.client: LightClient | MatrixClient | None = None
+        self._matrix_reconnect_task: Any = None
+        self._matrix_reconnect_active = False
+        self._matrix_failures = 0
+        self._matrix_reapply_failures = 0
+        self._matrix_reconnect_stopped = False
+        self._matrix_closing = False
+        self._matrix_sleep = asyncio.sleep
+        self._matrix_clock_style: int | None = None
+        self._matrix_media_title: str | None = None
+        self._matrix_media_active = False
+        self._matrix_last_gif: bytes | None = None
+        self._matrix_speed = 100
         self._ble_device: BLEDevice | None = None
         self._advertisement: AdvertisementData | None = None
         self._was_available: bool = False
@@ -207,6 +254,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         return self._idle_poll_minutes
 
     def _poll_interval(self) -> timedelta | None:
+        if self.is_matrix:
+            return None
         if self.keep_connected:
             return UPDATE_INTERVAL
         if self._idle_poll_minutes > 0:
@@ -215,13 +264,17 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     @property
     def keep_connected(self) -> bool:
-        """Return True when configured for persistent polling instead of on-demand."""
-        return self._disconnect_delay == 0
+        """Return True when configured for a persistent link."""
+        return self.is_matrix or self._disconnect_delay == 0
 
     @property
     def on_demand(self) -> bool:
         """Return True when idle connections are closed after disconnect_delay."""
-        return self._disconnect_delay > 0
+        return not self.is_matrix and self._disconnect_delay > 0
+
+    @property
+    def is_matrix(self) -> bool:
+        return self._entry_matrix
 
     def is_ble_visible(self) -> bool:
         """Return True when Home Assistant has a connectable route to the device."""
@@ -238,6 +291,16 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         whenever Home Assistant has a connectable route to it, unless polls made
         while it was visible keep failing.
         """
+        if self.is_matrix:
+            return bool(
+                self._matrix_reconnect_stopped
+                or (
+                    self.last_update_success
+                    and isinstance(self.client, MatrixClient)
+                    and self.client.connected
+                    and self.client.resolved
+                )
+            )
         if self.keep_connected:
             return self.last_update_success
         if not self.is_ble_visible():
@@ -286,6 +349,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     async def async_apply_options(self, delay: int, idle_poll_minutes: int) -> None:
         """Apply updated connection options from the config entry."""
+        if self.is_matrix:
+            return
         self._disconnect_delay = max(0, int(delay))
         self._idle_poll_minutes = max(0, int(idle_poll_minutes))
         self.update_interval = self._poll_interval()
@@ -340,7 +405,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._calibration = self._load_calibration()
         self._controller_side, self._flip = self._load_orientation()
         self._apply_color_swap()
-        if self.client is not None:
+        if isinstance(self.client, LightClient):
             self.client.curtain_calibration = self._calibration
 
     @property
@@ -351,7 +416,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     def _apply_color_swap(self) -> None:
         """Hand this light's channel swap to its client."""
-        if self.client is not None:
+        if isinstance(self.client, LightClient):
             self.client.color_swap = self.color_swap
 
     def async_set_ble_device(
@@ -370,7 +435,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
                 self.hass,
                 self.config_entry,
                 UNSUPPORTED_PRODUCT,
-                product_for(info.product_id) is None,
+                not self._entry_matrix and product_for(info.product_id) is None,
                 product_id=f"0x{info.product_id:04X}",
                 version=info.version_label,
             )
@@ -401,6 +466,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     async def _async_client_factory(self, device: BLEDevice) -> BleakClientWithServiceCache:
         """Use Home Assistant's retrying connection helper and service cache."""
+        options: dict[str, Any] = {"use_services_cache": True}
+        if self._entry_matrix:
+            options["max_attempts"] = 1
         return await establish_connection(
             BleakClientWithServiceCache,
             device,
@@ -408,13 +476,13 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             lambda disconnected: (
                 self.client.mark_disconnected(disconnected) if self.client else None
             ),
-            use_services_cache=True,
             ble_device_callback=lambda: self._current_ble_device(device) or device,
+            **options,
         )
 
     async def _async_get_client(
         self, *, attempts: int = 1, start_cooldown: bool = False
-    ) -> LightClient:
+    ) -> LightClient | MatrixClient:
         loop = asyncio.get_running_loop()
         for attempt in range(1, attempts + 1):
             client = self._prepare_client()
@@ -455,12 +523,28 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             self._slots_issue = active
             async_set_issue(self.hass, self.config_entry, OUT_OF_CONNECTION_SLOTS, active)
 
-    def _prepare_client(self) -> LightClient:
+    def _prepare_client(self) -> LightClient | MatrixClient:
         """Point the client at Home Assistant's current best route to the device."""
         if current_device := self._current_ble_device():
             self._ble_device = current_device
         if self._ble_device is None:
             raise UpdateFailed(f"Bluetooth device {self.address} is not currently reachable")
+        if self._entry_matrix:
+            if self.client is None or not isinstance(self.client, MatrixClient):
+                self.client = MatrixClient(
+                    self._ble_device,
+                    self._advertisement,
+                    width=int(self.config_entry.data.get(CONF_MATRIX_WIDTH, 1)),
+                    height=int(self.config_entry.data.get(CONF_MATRIX_HEIGHT, 1)),
+                    product_id=self.config_entry.data.get(CONF_MATRIX_PRODUCT_ID),
+                    client_factory=self._async_client_factory,
+                    sleep=self._async_matrix_delay,
+                    connected_listener=self._async_matrix_connected,
+                    disconnected_listener=self._async_matrix_disconnected,
+                )
+            else:
+                self.client.set_ble_device(self._ble_device, self._advertisement)
+            return self.client
         if self.client is None:
             self.client = LightClient(
                 self._ble_device,
@@ -469,9 +553,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             )
         else:
             self.client.set_ble_device(self._ble_device, self._advertisement)
-        self.client.packet_listener = self._async_handle_packet
-        self.client.curtain_calibration = self.calibration
-        self.client.color_swap = self.color_swap
+        light_client = cast(LightClient, self.client)
+        light_client.packet_listener = self._async_handle_packet
+        light_client.curtain_calibration = self.calibration
+        light_client.color_swap = self.color_swap
         return self.client
 
     def _connect_cooldown_active(self) -> bool:
@@ -507,20 +592,205 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     @property
     def is_curtain(self) -> bool:
         """True once resolved as a curtain, or remembered from storage after a restart."""
-        if self.client is not None and self.client.resolved:
-            return self.client.is_curtain
+        client = self.client
+        if isinstance(client, MatrixClient):
+            return False
+        if client is not None and client.resolved:
+            return client.is_curtain
         return bool(
-            (self.client is not None and self.client.is_curtain)
+            (client is not None and client.is_curtain)
             or (self.library is not None and self.library.is_curtain)
         )
 
     @property
     def curtain_grid_size(self) -> tuple[int, int]:
         """Pixel matrix dimensions for this curtain (from client or stored product_id)."""
-        if self.client is not None and self.client.resolved:
+        if isinstance(self.client, LightClient) and self.client.resolved:
             return self.client.curtain_grid_size
         product_id = self.library.product_id if self.library is not None else None
         return product_curtain_grid_size(product_id)
+
+    @property
+    def matrix_grid_size(self) -> tuple[int, int]:
+        if isinstance(self.client, MatrixClient):
+            return self.client.grid_size
+        return (
+            int(self.config_entry.data.get(CONF_MATRIX_WIDTH, 1)),
+            int(self.config_entry.data.get(CONF_MATRIX_HEIGHT, 1)),
+        )
+
+    @property
+    def matrix_scale_mode(self) -> str:
+        mode = self.config_entry.options.get(CONF_MATRIX_SCALE_MODE, DEFAULT_MATRIX_SCALE_MODE)
+        return str(mode)
+
+    @property
+    def matrix_reapply_media(self) -> bool:
+        return bool(self.config_entry.options.get(CONF_MATRIX_REAPPLY_MEDIA, False))
+
+    @property
+    def matrix_speed(self) -> int:
+        if self.data is not None and self.data.speed is not None:
+            return max(1, min(100, self.data.speed))
+        return self._matrix_speed
+
+    @property
+    def matrix_clock_style(self) -> int | None:
+        return self._matrix_clock_style
+
+    @property
+    def matrix_media_title(self) -> str | None:
+        return self._matrix_media_title
+
+    @property
+    def matrix_media_active(self) -> bool:
+        return self._matrix_media_active
+
+    @property
+    def matrix_has_cached_media(self) -> bool:
+        return self._matrix_last_gif is not None
+
+    def _async_matrix_connected(self) -> None:
+        self._matrix_failures = 0
+        self._matrix_reconnect_stopped = False
+        async_set_issue(self.hass, self.config_entry, MATRIX_RECONNECT_STOPPED, False)
+        self._async_mark_available()
+
+    def _async_mark_available(self) -> None:
+        if not self._ble_visible:
+            self._ble_visible = True
+        self.async_update_listeners()
+
+    def _async_matrix_disconnected(self) -> None:
+        if self._matrix_closing:
+            return
+        self.last_update_success = False
+        self.async_update_listeners()
+        self._schedule_matrix_reconnect()
+
+    def _schedule_matrix_reconnect(self) -> None:
+        if (
+            self._matrix_closing
+            or not self._entry_matrix
+            or self._matrix_reconnect_stopped
+            or self._matrix_reconnect_active
+        ):
+            return
+        self._matrix_reconnect_active = True
+        try:
+            self._matrix_reconnect_task = self.hass.async_create_task(
+                self._async_matrix_reconnect_loop()
+            )
+        except Exception:
+            self._matrix_reconnect_active = False
+            raise
+
+    def _stop_matrix_reconnect(self) -> None:
+        self._matrix_reconnect_stopped = True
+        self.last_update_success = False
+        self.async_update_listeners()
+        _LOGGER.warning(
+            "Matrix reconnect for %s stopped after %s failed connection attempts; "
+            "a power cycle may be required",
+            self.address,
+            self._matrix_failures,
+        )
+        async_set_issue(
+            self.hass,
+            self.config_entry,
+            MATRIX_RECONNECT_STOPPED,
+            True,
+            attempts=str(self._matrix_failures),
+        )
+
+    async def _async_matrix_reconnect_loop(self) -> None:
+        try:
+            while not self._matrix_closing:
+                try:
+                    if not self.is_ble_visible():
+                        self._matrix_failures = 0
+                        await self._matrix_sleep(_MATRIX_RECONNECT_IDLE_SECONDS)
+                        continue
+                    await self.async_refresh()
+                    if (
+                        self.last_update_success
+                        and isinstance(self.client, MatrixClient)
+                        and self.client.resolved
+                    ):
+                        if await self._async_matrix_reapply():
+                            self._matrix_failures = 0
+                            self._matrix_reapply_failures = 0
+                            return
+                        self._matrix_reapply_failures += 1
+                        if self._matrix_reapply_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                            _LOGGER.warning(
+                                "Matrix reconnect for %s cooling down for %ss "
+                                "after %s failed media attempts",
+                                self.address,
+                                _MATRIX_RECONNECT_COOLDOWN_SECONDS,
+                                self._matrix_reapply_failures,
+                            )
+                            await self._matrix_sleep(_MATRIX_RECONNECT_COOLDOWN_SECONDS)
+                            self._matrix_reapply_failures = 0
+                            continue
+                        await self._matrix_sleep(
+                            matrix_backoff_delay(self._matrix_reapply_failures)
+                        )
+                        continue
+                    self._matrix_failures += 1
+                    if self._matrix_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                        self._stop_matrix_reconnect()
+                        return
+                    await self._matrix_sleep(matrix_backoff_delay(self._matrix_failures))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:
+                    _LOGGER.warning("Matrix reconnect for %s stopped: %s", self.address, err)
+                    connected = isinstance(self.client, MatrixClient) and self.client.resolved
+                    if not connected:
+                        self._matrix_failures += 1
+                        if self._matrix_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                            self._stop_matrix_reconnect()
+                            return
+                        await self._matrix_sleep(matrix_backoff_delay(self._matrix_failures))
+                        continue
+                    self._matrix_reapply_failures += 1
+                    if self._matrix_reapply_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                        _LOGGER.warning(
+                            "Matrix reconnect for %s cooling down after unexpected error",
+                            self.address,
+                        )
+                        await self._matrix_sleep(_MATRIX_RECONNECT_COOLDOWN_SECONDS)
+                        self._matrix_reapply_failures = 0
+                    else:
+                        await self._matrix_sleep(
+                            matrix_backoff_delay(self._matrix_reapply_failures)
+                        )
+        finally:
+            self._matrix_reconnect_active = False
+
+    async def _async_matrix_delay(self, delay: float) -> None:
+        await self._matrix_sleep(delay)
+
+    async def _async_matrix_reapply(self) -> bool:
+        if (
+            not self.matrix_reapply_media
+            or not self._matrix_media_active
+            or self._matrix_last_gif is None
+        ):
+            return True
+        try:
+            await self._async_command(
+                "upload_gif",
+                self._matrix_last_gif,
+                speed=self._matrix_speed,
+                _timeout=_UPLOAD_TIMEOUT_SECONDS,
+                _retry=False,
+            )
+        except Exception as err:
+            _LOGGER.warning("Could not re-apply media on Matrix panel %s: %s", self.address, err)
+            return False
+        return True
 
     def _apply_curtain_assumed(self, state: LightState) -> LightState:
         """Add the color and brightness the curtain never reports.
@@ -530,7 +800,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         mode come from the device, so the state is not assumed for that reason.
         """
         client = self.client
-        if client is None or not client.is_curtain:
+        if not isinstance(client, LightClient) or not client.is_curtain:
             return state
         if state.mode == curtain_c2.MODE_DIY and state.speed:
             self._last_animation_speed = state.speed
@@ -565,9 +835,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     def _request_confirmation(self) -> None:
         self._confirmation_generation += 1
-        self.hass.async_create_task(
-            self._refresh_after_command(self._confirmation_generation)
-        )
+        self.hass.async_create_task(self._refresh_after_command(self._confirmation_generation))
         if self._assumed_rgb_deadline is not None:
             self.hass.async_create_task(
                 self._refresh_after_assumed_deadline(self._assumed_rgb_deadline)
@@ -577,7 +845,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Drop the BLE connection so the next operation reconnects from scratch."""
         if self.client is None:
             return
-        if clear_cache:
+        if clear_cache and not isinstance(self.client, MatrixClient):
             await self.client.clear_cache()
         with suppress(Exception):
             async with asyncio.timeout(_DISCONNECT_TIMEOUT_SECONDS):
@@ -610,7 +878,12 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         return _OPERATION_TIMEOUT_SECONDS if client.resolved else _PROBE_TIMEOUT_SECONDS
 
     async def _async_poll(self) -> LightState:
-        client = await self._async_get_client()
+        client = await self._async_get_client(attempts=1)
+        if isinstance(client, MatrixClient):
+            state = await client.query_state()
+            if state is None:
+                raise UpdateFailed("Matrix panel did not report a state after handshake")
+            return state
         was_resolved = client.resolved
         async with asyncio.timeout(self._operation_timeout(client)):
             # Once resolved, the lamp answers on FF02 notifications; polling every
@@ -662,7 +935,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             or asyncio.get_running_loop().time() < self._push_quiet_until
         ):
             return
-        state = client.accept_pushed_state(packet)
+        state = cast(LightClient, client).accept_pushed_state(packet)
         if state is None:
             return
         if self.data is not None and state.raw_hex == self.data.raw_hex:
@@ -715,6 +988,15 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     async def _async_locked_update(self) -> LightState:
         async with self._operation_lock:
+            if self._entry_matrix:
+                try:
+                    state = await self._async_poll()
+                except Exception as err:
+                    await self._async_reset_connection()
+                    self._schedule_matrix_reconnect()
+                    raise UpdateFailed(_failure_reason(err)) from err
+                self._record_success()
+                return state
             self._cancel_disconnect_timer()
             client = self.client
             if client is not None and not client.resolved and self._probe_backoff_active():
@@ -775,7 +1057,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         client = await self._async_get_client(
             attempts=_COMMAND_CONNECT_ATTEMPTS, start_cooldown=True
         )
-        async with asyncio.timeout(_timeout or self._operation_timeout(client)):
+        async with asyncio.timeout(_timeout or self._operation_timeout(cast(LightClient, client))):
             if not client.resolution or not client.resolution.repeatable:
                 await client.query_state()
             await getattr(client, method)(*args, **kwargs)
@@ -799,6 +1081,11 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             return await self._async_locked_command(method, *args, _retry=_retry, **kwargs)
         except ControlLocked as err:
             raise locked(err) from err
+        except Exception as err:
+            if self.is_matrix and not isinstance(err, ValueError):
+                await self._async_reset_connection()
+                self._schedule_matrix_reconnect()
+            raise
         finally:
             self._end_operation()
 
@@ -806,6 +1093,17 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self, method: str, *args: Any, _retry: bool, **kwargs: Any
     ) -> LightState:
         async with self._operation_lock:
+            if self.is_matrix:
+                timeout = kwargs.pop("_timeout", None) or _MATRIX_COMMAND_TIMEOUT_SECONDS
+                client = await self._async_get_client(attempts=1)
+                async with asyncio.timeout(timeout):
+                    await getattr(client, method)(*args, **kwargs)
+                assert client.state is not None
+                self._matrix_failures = 0
+                self._matrix_reapply_failures = 0
+                self._record_success()
+                self.async_set_updated_data(client.state)
+                return client.state
             self._cancel_disconnect_timer()
             if self._connect_cooldown_active():
                 # Commands queued behind a failed connection would each make
@@ -843,6 +1141,8 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     async def async_set_segments(
         self, colors: list[tuple[int, int, int]], brightness: int | None
     ) -> None:
+        if self.is_matrix:
+            raise ValueError("Matrix panels do not support addressable segments")
         if brightness is None:
             brightness = self.data.brightness if self.data and self.data.brightness else 255
         if self.data is not None and self.data.power is False:
@@ -855,7 +1155,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     @property
     def segment_count(self) -> int:
-        return self.client.segment_count if self.client is not None else 20
+        client = self.client
+        if client is None or isinstance(client, MatrixClient):
+            return 20
+        return client.segment_count
 
     def segment_colors(self) -> list[tuple[int, int, int]] | None:
         """What each segment shows now, or None when the lamp is off or white."""
@@ -883,7 +1186,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     @property
     def animation(self) -> AnimationCommand | None:
         """The animation this integration started, while the lamp still runs it."""
-        return self.client.animation if self.client is not None else None
+        if self.client is None or isinstance(self.client, MatrixClient):
+            return None
+        return self.client.animation
 
     def animation_name(self) -> str | None:
         """Name of the animation the lamp is running, including ones started elsewhere."""
@@ -976,7 +1281,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
 
     @property
     def point_count(self) -> int:
-        return self.client.point_count if self.client is not None else IOTBT_PIXEL_POINTS
+        client = self.client
+        if client is None or isinstance(client, MatrixClient):
+            return IOTBT_PIXEL_POINTS
+        return client.point_count
 
     async def async_set_pixels(self, command: PixelCommand) -> None:
         """Draw one color per LED point (the app's Scribble)."""
@@ -1021,9 +1329,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     async def async_set_power(self, turn_on: bool) -> None:
         await self._async_command("set_power", turn_on)
 
-    async def async_set_rgb(
-        self, rgb: tuple[int, int, int], brightness: int | None
-    ) -> None:
+    async def async_set_rgb(self, rgb: tuple[int, int, int], brightness: int | None) -> None:
         if brightness is None:
             brightness = 255
         state = await self._async_command(
@@ -1035,9 +1341,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         if state.assumed and state.rgb is not None and state.brightness is not None:
             self._assumed_rgb = state.rgb
             self._assumed_rgb_brightness = state.brightness
-            self._assumed_rgb_deadline = (
-                asyncio.get_running_loop().time() + _ASSUMED_RGB_SECONDS
-            )
+            self._assumed_rgb_deadline = asyncio.get_running_loop().time() + _ASSUMED_RGB_SECONDS
             self._request_confirmation()
         else:
             self._clear_assumed_rgb()
@@ -1052,9 +1356,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     async def async_set_brightness(self, brightness: int | None) -> None:
         if brightness is None:
             brightness = 255
-        state = await self._async_command(
-            "set_brightness", max(1, round(brightness / 255 * 100))
-        )
+        state = await self._async_command("set_brightness", max(1, round(brightness / 255 * 100)))
+        if self.is_matrix:
+            return
         if self.is_curtain:
             self._request_confirmation()
             return
@@ -1071,6 +1375,49 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         else:
             self._clear_assumed_rgb()
 
+    async def async_set_matrix_speed(self, speed: int) -> None:
+        if not 1 <= speed <= 100:
+            raise ValueError("Matrix speed must be between 1 and 100")
+        await self._async_command("set_speed", speed)
+        self._matrix_speed = speed
+        self.async_update_listeners()
+
+    async def async_set_matrix_clock(self, style: int) -> None:
+        if style not in range(8):
+            raise ValueError("Matrix clock style must be between 0 and 7")
+        await self._async_command("set_clock", style)
+        self._matrix_clock_style = style
+        self._matrix_media_active = False
+        self._matrix_media_title = None
+        self._matrix_last_gif = None
+        self.async_update_listeners()
+
+    async def async_upload_matrix_media(self, data: bytes, name: str) -> None:
+        if not self.is_matrix:
+            raise ValueError("this device is not a Matrix panel")
+        mode = self.matrix_scale_mode
+        if mode not in MATRIX_SCALE_MODES:
+            mode = DEFAULT_MATRIX_SCALE_MODE
+        width, height = self.matrix_grid_size
+        encoded = await self.hass.async_add_executor_job(
+            partial(encode_image, data, width, height, cast(ScaleMode, mode))
+        )
+        if self.data is not None and self.data.power is False:
+            await self.async_set_power(True)
+        speed = self._matrix_speed
+        await self._async_command(
+            "upload_gif",
+            encoded,
+            speed=speed,
+            _timeout=_UPLOAD_TIMEOUT_SECONDS,
+            _retry=False,
+        )
+        self._matrix_last_gif = encoded
+        self._matrix_media_title = name
+        self._matrix_media_active = True
+        self._matrix_clock_style = None
+        self.async_update_listeners()
+
     def _curtain_speed(self) -> int:
         """Reuse the speed the device reports for an effect or animation, else 50."""
         state = self.data
@@ -1083,7 +1430,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         if brightness_percent is not None:
             return max(1, min(100, brightness_percent))
         client = self.client
-        return client.curtain_percent if client and client.curtain_percent else 100
+        if client is None or isinstance(client, MatrixClient):
+            return 100
+        return client.curtain_percent if client.curtain_percent else 100
 
     def _curtain_play_mode(self) -> int:
         """Keep the play mode the device reports while an animation plays, else mode 1."""
@@ -1104,9 +1453,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Play one of the IOTBT star's built-in shows."""
         await self._async_command("play_star_show", name, brightness_percent)
 
-    async def async_set_effect(
-        self, effect_id: int, brightness_percent: int | None = None
-    ) -> None:
+    async def async_set_effect(self, effect_id: int, brightness_percent: int | None = None) -> None:
         """Start a built-in curtain effect."""
         await self._async_command(
             "set_effect",
@@ -1197,9 +1544,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     def upload_digest(self, frames: list[list[tuple[int, int, int]]]) -> str:
         """Fingerprint of the bytes an upload of ``frames`` would write to flash."""
         width, height = self.curtain_grid_size
-        steps = curtain_c2.build_upload(
-            frames, self.calibration, width=width, height=height
-        )
+        steps = curtain_c2.build_upload(frames, self.calibration, width=width, height=height)
         return upload_digest(step.payload for step in steps)
 
     def set_preview(self, title: str | None, preview_png: bytes | None) -> None:
@@ -1209,10 +1554,17 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self.preview_updated = datetime.now(UTC)
 
     async def async_disconnect(self) -> None:
+        self._matrix_closing = True
         self._cancel_disconnect_timer()
         if self._disconnect_task is not None and not self._disconnect_task.done():
             self._disconnect_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self._disconnect_task
         self._disconnect_task = None
+        reconnect_task = self._matrix_reconnect_task
+        if reconnect_task is not None and not reconnect_task.done():
+            reconnect_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await reconnect_task
+        self._matrix_reconnect_task = None
         await self._async_reset_connection()

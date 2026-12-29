@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import voluptuous as vol
@@ -34,16 +35,26 @@ from .const import (
     CONF_BLUE_GAIN,
     CONF_COLOR_SWAP,
     CONF_CONTROLLER_SIDE,
+    CONF_DEVICE_TYPE,
     CONF_DISCONNECT_DELAY,
     CONF_FLIP,
     CONF_GAMMA,
     CONF_GREEN_GAIN,
     CONF_IDLE_POLL_INTERVAL,
+    CONF_MATRIX_HEIGHT,
+    CONF_MATRIX_PRODUCT_ID,
+    CONF_MATRIX_REAPPLY_MEDIA,
+    CONF_MATRIX_SCALE_MODE,
+    CONF_MATRIX_WIDTH,
     CONF_RED_GAIN,
     DEFAULT_COLOR_SWAP,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_IDLE_POLL_INTERVAL,
+    DEFAULT_MATRIX_SCALE_MODE,
+    DEVICE_TYPE_AUTO,
+    DEVICE_TYPE_MATRIX,
     DOMAIN,
+    MATRIX_SCALE_MODES,
     MAX_DISCONNECT_DELAY,
     MAX_IDLE_POLL_INTERVAL,
     MIN_DISCONNECT_DELAY,
@@ -53,6 +64,12 @@ from .core import calibration as color_calibration
 from .core import curtain_c2
 from .core.advert import SERVICE_DATA_PREFIX, parse_service_data
 from .core.calibration import CalibrationError, ColorCalibration
+from .core.matrix_protocol import (
+    MATRIX_PRODUCT_IDS,
+    MatrixProtocolError,
+    MatrixStatus,
+    is_matrix_status,
+)
 from .core.products import product_for
 from .core.protocol import COLOR_SWAPS
 from .device import async_get_light_device
@@ -70,10 +87,7 @@ def _matches_surplife(service_info: BluetoothServiceInfo) -> bool:
     local_name = (service_info.name or "").upper()
     if local_name.startswith("IOTBT"):
         return True
-    return any(
-        uuid.startswith(_SURPLIFE_SERVICE_DATA_PREFIX)
-        for uuid in service_info.service_data
-    )
+    return any(uuid.startswith(_SURPLIFE_SERVICE_DATA_PREFIX) for uuid in service_info.service_data)
 
 
 async def _validate_device(hass: HomeAssistant, address: str) -> str | None:
@@ -106,6 +120,45 @@ async def _validate_device(hass: HomeAssistant, address: str) -> str | None:
     else:
         await client.disconnect()
         return None
+
+
+async def _probe_matrix_device(
+    hass: HomeAssistant, address: str
+) -> tuple[str | None, MatrixStatus | None]:
+    """Connect once, run the Matrix handshake, and return the reported geometry."""
+    from .core.matrix_client import MatrixClient
+
+    ble_device = bluetooth.async_ble_device_from_address(hass, address, True)
+    if ble_device is None:
+        return "device_not_found", None
+    client = MatrixClient(
+        ble_device,
+        width=1,
+        height=1,
+        clock=datetime.now,
+    )
+    try:
+        await client.connect()
+        status = client.matrix_status
+    except MatrixProtocolError:
+        return "not_a_matrix", None
+    except (TimeoutError, BleakError, OSError):
+        return "cannot_connect", None
+    finally:
+        await client.disconnect()
+    if status is None or not is_matrix_status(status):
+        return "not_a_matrix", None
+    return None, status
+
+
+def _matrix_entry_data(address: str, status: MatrixStatus) -> dict[str, Any]:
+    return {
+        CONF_ADDRESS: address,
+        CONF_DEVICE_TYPE: DEVICE_TYPE_MATRIX,
+        CONF_MATRIX_WIDTH: status.width,
+        CONF_MATRIX_HEIGHT: status.height,
+        CONF_MATRIX_PRODUCT_ID: status.product_id,
+    }
 
 
 @callback
@@ -146,6 +199,13 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovery_info: BluetoothServiceInfoBleak | None = None
         self._discovered_devices: dict[str, BluetoothServiceInfoBleak] = {}
 
+    def _is_matrix_hint(self, address: str) -> bool:
+        info = self._discovered_devices.get(address)
+        if info is None:
+            return False
+        advert = parse_service_data(info.service_data, address)
+        return advert is not None and advert.product_id in MATRIX_PRODUCT_IDS
+
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
     ) -> ConfigFlowResult:
@@ -174,9 +234,7 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
         self.context["title_placeholders"] = {"name": name}
         return await self.async_step_user()
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show discovered devices or accept manual address entry."""
         errors: dict[str, str] = {}
 
@@ -190,14 +248,23 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
 
             # Discovered or typed, connect once before creating the entry.
-            error = await _validate_device(self.hass, address)
+            device_type = user_input.get(CONF_DEVICE_TYPE, DEVICE_TYPE_AUTO)
+            if device_type == DEVICE_TYPE_MATRIX or self._is_matrix_hint(address):
+                error, matrix_status = await _probe_matrix_device(self.hass, address)
+                if not error and matrix_status is not None:
+                    return self.async_create_entry(
+                        title=name,
+                        data=_matrix_entry_data(address, matrix_status),
+                    )
+            else:
+                error = await _validate_device(self.hass, address)
+                if not error:
+                    return self.async_create_entry(
+                        title=name,
+                        data={CONF_ADDRESS: address},
+                    )
             if error:
                 errors[CONF_ADDRESS] = error
-            else:
-                return self.async_create_entry(
-                    title=name,
-                    data={CONF_ADDRESS: address},
-                )
 
         # Gather discovered devices that match our criteria
         if self._discovery_info is not None:
@@ -211,8 +278,7 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
 
         # Build dropdown of discovered devices + manual entry option
         discovered_options = {
-            addr: info.name or addr
-            for addr, info in self._discovered_devices.items()
+            addr: info.name or addr for addr, info in self._discovered_devices.items()
         }
 
         if discovered_options:
@@ -222,6 +288,9 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
                         {"__manual": "Enter address manually", **discovered_options}
                     ),
                     vol.Optional(CONF_NAME, default=""): str,
+                    vol.Optional(CONF_DEVICE_TYPE, default=DEVICE_TYPE_AUTO): vol.In(
+                        (DEVICE_TYPE_AUTO, DEVICE_TYPE_MATRIX)
+                    ),
                 }
             )
         else:
@@ -229,6 +298,9 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(CONF_ADDRESS): str,
                     vol.Optional(CONF_NAME, default="Surplife BLE light"): str,
+                    vol.Optional(CONF_DEVICE_TYPE, default=DEVICE_TYPE_AUTO): vol.In(
+                        (DEVICE_TYPE_AUTO, DEVICE_TYPE_MATRIX)
+                    ),
                 }
             )
 
@@ -241,9 +313,7 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         )
 
-    async def async_step_manual(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Handle manual address entry."""
         errors: dict[str, str] = {}
 
@@ -253,14 +323,22 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(address)
             self._abort_if_unique_id_configured()
 
-            error = await _validate_device(self.hass, address)
+            if user_input.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_MATRIX:
+                error, matrix_status = await _probe_matrix_device(self.hass, address)
+                if not error and matrix_status is not None:
+                    return self.async_create_entry(
+                        title=name,
+                        data=_matrix_entry_data(address, matrix_status),
+                    )
+            else:
+                error = await _validate_device(self.hass, address)
+                if not error:
+                    return self.async_create_entry(
+                        title=name,
+                        data={CONF_ADDRESS: address},
+                    )
             if error:
                 errors[CONF_ADDRESS] = error
-            else:
-                return self.async_create_entry(
-                    title=name,
-                    data={CONF_ADDRESS: address},
-                )
 
         return self.async_show_form(
             step_id="manual",
@@ -268,12 +346,14 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(CONF_ADDRESS): str,
                     vol.Optional(CONF_NAME, default="Surplife BLE light"): str,
+                    vol.Optional(CONF_DEVICE_TYPE, default=DEVICE_TYPE_AUTO): vol.In(
+                        (DEVICE_TYPE_AUTO, DEVICE_TYPE_MATRIX)
+                    ),
                 }
             ),
             errors=errors,
             description_placeholders={},
         )
-
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -289,7 +369,15 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
                 # to another entry.
                 await self.async_set_unique_id(address)
                 self._abort_if_unique_id_configured()
-            error = await _validate_device(self.hass, address)
+            entry_is_matrix = entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_MATRIX
+            matrix_status: MatrixStatus | None = None
+            address_changed = address != entry.data[CONF_ADDRESS]
+            if entry_is_matrix and address_changed:
+                error, matrix_status = await _probe_matrix_device(self.hass, address)
+            elif entry_is_matrix:
+                error = None
+            else:
+                error = await _validate_device(self.hass, address)
             if error:
                 errors[CONF_ADDRESS] = error
             else:
@@ -297,11 +385,21 @@ class SurplifeBleConfigFlow(ConfigFlow, domain=DOMAIN):
                 # one; re-key them too, or the reload would make new entities.
                 if address != entry.data[CONF_ADDRESS]:
                     _async_move_to_address(self.hass, entry, address)
+                data_updates: dict[str, Any] = {CONF_ADDRESS: address}
+                if matrix_status is not None:
+                    data_updates.update(
+                        {
+                            CONF_DEVICE_TYPE: DEVICE_TYPE_MATRIX,
+                            CONF_MATRIX_WIDTH: matrix_status.width,
+                            CONF_MATRIX_HEIGHT: matrix_status.height,
+                            CONF_MATRIX_PRODUCT_ID: matrix_status.product_id,
+                        }
+                    )
                 return self.async_update_reload_and_abort(
                     entry,
                     unique_id=address,
                     title=name,
-                    data_updates={CONF_ADDRESS: address},
+                    data_updates=data_updates,
                 )
         current = user_input or {CONF_ADDRESS: entry.data[CONF_ADDRESS], CONF_NAME: entry.title}
         return self.async_show_form(
@@ -370,10 +468,18 @@ class SurplifeBleOptionsFlow(OptionsFlow):
         client = getattr(getattr(runtime_data, "coordinator", None), "client", None)
         return bool(getattr(client, "is_curtain", False))
 
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    def _is_matrix(self) -> bool:
+        runtime_data = getattr(self.config_entry, "runtime_data", None)
+        coordinator = getattr(runtime_data, "coordinator", None)
+        return bool(
+            self.config_entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_MATRIX
+            or getattr(coordinator, "is_matrix", False)
+        )
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage Surplife BLE options."""
+        if self._is_matrix():
+            return await self.async_step_matrix(user_input)
         options = dict(self.config_entry.options)
         curtain = self._is_curtain()
         errors: dict[str, str] = {}
@@ -454,6 +560,37 @@ class SurplifeBleOptionsFlow(OptionsFlow):
                     vol.Required(CONF_GAMMA, default=defaults[CONF_GAMMA]): _gamma_selector(),
                 }
             )
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_matrix(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Configure Matrix scaling and reconnect media replay."""
+        options = dict(self.config_entry.options)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            mode = user_input.get(
+                CONF_MATRIX_SCALE_MODE,
+                options.get(CONF_MATRIX_SCALE_MODE, DEFAULT_MATRIX_SCALE_MODE),
+            )
+            if mode not in MATRIX_SCALE_MODES:
+                errors["base"] = "invalid_scale_mode"
+            if not errors:
+                return self.async_create_entry(title="", data={**options, **user_input})
+        current_mode = options.get(CONF_MATRIX_SCALE_MODE, DEFAULT_MATRIX_SCALE_MODE)
         return self.async_show_form(
-            step_id="init", data_schema=vol.Schema(schema), errors=errors
+            step_id="matrix",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_MATRIX_SCALE_MODE, default=current_mode): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(MATRIX_SCALE_MODES),
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Required(
+                        CONF_MATRIX_REAPPLY_MEDIA,
+                        default=bool(options.get(CONF_MATRIX_REAPPLY_MEDIA, False)),
+                    ): BooleanSelector(),
+                }
+            ),
+            errors=errors,
         )
