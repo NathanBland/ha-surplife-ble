@@ -40,7 +40,6 @@ namespaces = true
 [tool.setuptools.package-data]
 "custom_components.surplife_ble" = [
   "matrix_animations/*.gif",
-  "matrix_animations/LICENSE",
   "THIRD_PARTY_NOTICES.md",
 ]
 

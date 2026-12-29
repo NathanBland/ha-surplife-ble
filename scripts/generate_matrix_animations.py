@@ -356,6 +356,62 @@ def lava_lamp(t: float) -> Frame:
     return frame
 
 
+def rainbow_flow(t: float) -> Frame:
+    angle = TAU * t / FRAMES
+    frame = blank()
+    for y in range(H):
+        vertical = y / (H - 1)
+        for x in range(W):
+            hue = x / W + 0.14 * vertical - t / FRAMES
+            wave = 0.5 + 0.5 * math.sin(2 * TAU * x / W - angle + 0.6 * vertical)
+            frame[y][x] = hsv(hue, 0.95, 0.82 + 0.18 * wave)
+    return frame
+
+
+def rainbow_wave(t: float) -> Frame:
+    angle = TAU * t / FRAMES
+    frame = blank()
+    for x in range(W):
+        wave = 0.65 * math.sin(2 * TAU * x / W - angle) + 0.35 * math.sin(
+            3 * TAU * x / W + 2 * angle + 0.8
+        )
+        hue_center = x / W - t / FRAMES
+        for y in range(H):
+            vertical = (y - (H - 1) / 2) / (H / 2)
+            bend = 0.12 * wave * vertical
+            brightness = 0.78 + 0.22 * (0.5 + 0.5 * math.cos(TAU * vertical * 0.5 + 0.7 * wave))
+            frame[y][x] = hsv(hue_center + bend, 0.9, brightness)
+    return frame
+
+
+def rainbow_prism(t: float) -> Frame:
+    frame = blank()
+    cx, cy = (W - 1) / 2, (H - 1) / 2
+    for y in range(H):
+        for x in range(W):
+            dx = (x - cx) / (W / 2)
+            dy = (y - cy) / (H / 2)
+            radius = math.hypot(dx, dy)
+            hue = radius * 0.72 - 2 * t / FRAMES
+            pulse = 0.5 + 0.5 * math.sin(TAU * (radius * 1.3 - t / FRAMES))
+            frame[y][x] = hsv(hue, 0.88, 0.65 + 0.35 * pulse)
+    return frame
+
+
+def rainbow_pulse(t: float) -> Frame:
+    frame = blank()
+    dark = (14, 4, 26)
+    for y in range(H):
+        vertical = y / (H - 1)
+        for x in range(W):
+            phase = 2 * x / W + 0.12 * vertical - 3 * t / FRAMES
+            pulse = max(0.0, math.sin(TAU * phase))
+            smooth = pulse * pulse * (3 - 2 * pulse)
+            hue = x / W + 0.10 * vertical - t / FRAMES
+            frame[y][x] = blend(dark, hsv(hue, 0.95, 1.0), smooth)
+    return frame
+
+
 GENERATORS: dict[str, Callable[[float], Frame]] = {
     "inferno": inferno,
     "plasma": plasma,
@@ -367,6 +423,10 @@ GENERATORS: dict[str, Callable[[float], Frame]] = {
     "synthwave_grid": synthwave_grid,
     "equalizer": equalizer,
     "lava_lamp": lava_lamp,
+    "rainbow_flow": rainbow_flow,
+    "rainbow_wave": rainbow_wave,
+    "rainbow_prism": rainbow_prism,
+    "rainbow_pulse": rainbow_pulse,
 }
 
 

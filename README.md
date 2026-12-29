@@ -289,11 +289,11 @@ data:
 ### Curtain lights
 
 > [!NOTE]
-> Curtain support comes from Olliver Schinagl's work. Product
-> `0xC2` (`194`) is confirmed on hardware (`IOTBT437`, `IOTBT784`), though not by this
-> project's maintainer (no curtain here). The other curtain product IDs and grid sizes other
-> than 20×20 come from the Surplife app's device table and are untested. Please share what
-> works, and what doesn't, in the [issues](https://github.com/NathanBland/ha-surplife-ble/issues).
+> Product `0xC2` (`194`) is confirmed on hardware (`IOTBT437`, `IOTBT784`), though not by
+> this project's maintainer (no curtain here). The other curtain product IDs and grid sizes
+> other than 20×20 come from the Surplife app's device table and are untested. Please share
+> what works, and what doesn't, in the
+> [issues](https://github.com/NathanBland/ha-surplife-ble/issues).
 
 A curtain gets four entities on one device:
 
@@ -383,7 +383,7 @@ A supported matrix panel gets five entities on one device:
 | Light | Power and brightness only |
 | Matrix screen (media player) | Encodes and uploads images and GIFs |
 | Animation speed (number) | GIF playback speed, 1 to 100 |
-| Matrix animation (select) | Plays one of the fifteen bundled animations |
+| Matrix animation (select) | Plays one of the eighteen bundled animations |
 | Clock style (select) | One of the panel's eight firmware clock styles |
 
 The config flow stores the panel geometry reported by its init handshake. For example,
@@ -413,30 +413,40 @@ after a reconnect. The panel's cache check still runs first, so unchanged conten
 activated without retransmitting the file. The buffer is memory-only and does not survive a
 Home Assistant restart.
 
-**Bundled animations.** The animation selector includes `Ambient cyberpunk`, `CYBE glitch`
-and `Test rainbow` from [dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble),
-plus `Wobble rainbow`, an additional 60-frame rainbow with randomly directed wave motion
-at 100 ms per frame, and `Game of Life`, a 60-frame toroidal cellular-automaton loop with
-gliders and a period of exactly 60 generations. Both additional loops run at the firmware-safe
-10 FPS limit. Ten further procedural effects cover popular matrix motifs: `Inferno`,
-`Plasma Dream`, `Digital Rain`, `Warp Starfield`, `Neon Tunnel`, `Aurora`, `Fireworks`,
-`Synthwave Grid`, `Equalizer` and `Lava Lamp`. They are generated deterministically by
-`scripts/generate_matrix_animations.py`. The sources are 90x12; the integration converts
-them to the reported panel size and decimates the two 90-frame loops to the firmware limit
-of 60 frames. The first four are MIT licensed, Copyright (c) 2026 Darjan Salaj; all are
-stored under `custom_components/surplife_ble/matrix_animations/` with attribution in
-`NOTICE.md`.
+**Bundled animations.** Every bundled Matrix animation is 60 frames at 100 ms per frame:
+a seamless 6-second loop at 10 fps. The stored sources are 90x12 and the integration converts
+them to the panel's reported grid. `Ambient cyberpunk` and `CYBE glitch` were resampled from
+90 to 60 frames; the other sixteen loops are generated locally or bundled as 60-frame sources.
 
-**Clock and speed.** Selecting a clock style leaves media mode. Speed changes are sent to
-the panel and shown optimistically; the protocol does not acknowledge `EA 07`. Persistent
-playlists and text rendering are not part of Matrix support yet.
+| Animation | Preview | What it does |
+|---|---|---|
+| Ambient cyberpunk | <img src="docs/images/matrix-animations/ambient-cyberpunk.gif" width="270" alt="Ambient cyberpunk preview"> | A neon cyberpunk cityscape glows and shifts. |
+| CYBE glitch | <img src="docs/images/matrix-animations/cybe-glitch.gif" width="270" alt="CYBE glitch preview"> | A glitchy neon CYBE sequence flashes across the grid. |
+| Wobble rainbow | <img src="docs/images/matrix-animations/wobble-rainbow.gif" width="270" alt="Wobble rainbow preview"> | Rainbow bands wobble and ripple across the panel. |
+| Rainbow Flow | <img src="docs/images/matrix-animations/rainbow-flow.gif" width="270" alt="Rainbow Flow preview"> | A smooth rainbow streams diagonally across the panel. |
+| Rainbow Wave | <img src="docs/images/matrix-animations/rainbow-wave.gif" width="270" alt="Rainbow Wave preview"> | Layered rainbow waves bend and breathe. |
+| Rainbow Prism | <img src="docs/images/matrix-animations/rainbow-prism.gif" width="270" alt="Rainbow Prism preview"> | Concentric prismatic rings pulse outward from the center. |
+| Rainbow Pulse | <img src="docs/images/matrix-animations/rainbow-pulse.gif" width="270" alt="Rainbow Pulse preview"> | Bright rainbow bands sweep past dark gaps. |
+| Game of Life | <img src="docs/images/matrix-animations/game-of-life.gif" width="270" alt="Game of Life preview"> | A 60-generation toroidal cellular automaton with gliders. |
+| Inferno | <img src="docs/images/matrix-animations/inferno.gif" width="270" alt="Inferno preview"> | Flickering flames and rising sparks. |
+| Plasma Dream | <img src="docs/images/matrix-animations/plasma-dream.gif" width="270" alt="Plasma Dream preview"> | Layered rainbow plasma drifts and swirls. |
+| Digital Rain | <img src="docs/images/matrix-animations/digital-rain.gif" width="270" alt="Digital Rain preview"> | Glowing green columns of falling digital rain. |
+| Warp Starfield | <img src="docs/images/matrix-animations/warp-starfield.gif" width="270" alt="Warp Starfield preview"> | Stars streak outward through a warp tunnel. |
+| Neon Tunnel | <img src="docs/images/matrix-animations/neon-tunnel.gif" width="270" alt="Neon Tunnel preview"> | Pulsing neon rings and spokes race through a tunnel. |
+| Aurora | <img src="docs/images/matrix-animations/aurora.gif" width="270" alt="Aurora preview"> | Green and blue aurora curtains shimmer under stars. |
+| Fireworks | <img src="docs/images/matrix-animations/fireworks.gif" width="270" alt="Fireworks preview"> | Rockets rise and burst into colorful fireworks. |
+| Synthwave Grid | <img src="docs/images/matrix-animations/synthwave-grid.gif" width="270" alt="Synthwave Grid preview"> | A neon sunset, stars and a moving perspective grid. |
+| Equalizer | <img src="docs/images/matrix-animations/equalizer.gif" width="270" alt="Equalizer preview"> | Colorful equalizer bars bounce in rhythm. |
+| Lava Lamp | <img src="docs/images/matrix-animations/lava-lamp.gif" width="270" alt="Lava Lamp preview"> | Glowing lava blobs drift and merge. |
 
-**Credits.** Matrix framing, the upload state machine, GIF safety rules, the first four
-bundled animations and the original 90x12 driver come from
-[dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble) (MIT).
-The 16-bit sequence framing and protocol documentation for 96x16 sibling panels come from
-[lambdafu/surplife](https://github.com/lambdafu/surplife) (MIT). Thank you to Darjan Salaj
-and Marcus Brinkmann for publishing their reverse-engineering work and examples.
+The previews are rendered from the bundled assets and show the 90×12 source scaled up; the
+panel scales them to its reported geometry.
+
+**Clock and speed.** Selecting a clock style leaves media mode. The speed slider shows the
+panel-reported value until you set it or upload media. Uploads and media re-applies use
+speed 100 until the speed number is set; speed changes are sent to the panel and shown
+optimistically, and the protocol does not acknowledge `EA 07`. Persistent playlists and text
+rendering are not part of Matrix support yet.
 
 ## Examples
 
@@ -706,11 +716,55 @@ Pull requests are welcome. The repository also has `ble-rgb`, a command-line too
 exploring the lights' protocol. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup,
 tests and the protocol investigation workflow.
 
-## Credits and license
+## Copyright notices
 
-- Curtain support is based on [Olliver Schinagl's](https://github.com/oliv3r) curtain work
-  (MIT). See [NOTICE.md](NOTICE.md) for all sources.
-- Released under the [MIT license](LICENSE).
+- Project code and documentation: Copyright (c) 2026 Nathan Bland. Released under the MIT
+  license; see [LICENSE](LICENSE).
+- Matrix protocol framing, initialization, upload state machine, GIF safety encoder, and the
+  `Ambient cyberpunk` and `CYBE glitch` animations are based on
+  [dsalaj/surplife-matrix-ble](https://github.com/dsalaj/surplife-matrix-ble) (MIT):
+  Copyright (c) 2026 Darjan Salaj.
+- Matrix animation modifications and additional animations: Copyright (c) 2026 Philipp
+  Deppenwiese.
+- The 16-bit sequence framing and protocol notes for 96x16 sibling panels are based on
+  [lambdafu/surplife](https://github.com/lambdafu/surplife) (MIT): Copyright (c) 2026 Marcus
+  Brinkmann.
+- Curtain support is based on [Olliver Schinagl's curtain work](https://github.com/oliv3r/ha-surplife-ble)
+  (branch `iotbt-curtain-c2`, MIT).
+- Protocol research acknowledgements: `lightinglibs/flux_led` (LGPL-3.0),
+  `Bluetooth-Devices/led-ble`, `rabidpaperclip/magichome2-ble` (MIT), and
+  `8none1/lednetwf_ble` (MIT).
+
+A packaged copy of the third-party notices ships with the integration in
+`custom_components/surplife_ble/THIRD_PARTY_NOTICES.md`. The MIT License below applies to
+this project and the MIT-licensed portions above:
+
+```text
+MIT License
+
+Copyright (c) 2026 Nathan Bland
+Copyright (c) 2026 Darjan Salaj
+Copyright (c) 2026 Philipp Deppenwiese
+Copyright (c) 2026 Marcus Brinkmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 This project is not affiliated with, endorsed by or connected to Surplife, MagicHome or
 MIHEAL. All product names and trademarks belong to their owners.

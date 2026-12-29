@@ -1,9 +1,4 @@
-"""Build firmware-safe GIFs for Surplife Matrix panels.
-
-The encoder ports the safety envelope and conversion rules from
-dsalaj/surplife-matrix-ble/make_gif.py (MIT, Copyright (c) 2026 Darjan Salaj).
-See NOTICE.md for the full attribution.
-"""
+"""Build firmware-safe GIFs for Surplife Matrix panels."""
 
 from __future__ import annotations
 

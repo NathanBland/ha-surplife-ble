@@ -1,10 +1,4 @@
-"""Home-Assistant-independent protocol and upload state machine for Matrix panels.
-
-The framing, initialization, status layout, and upload flow follow
-dsalaj/surplife-matrix-ble (MIT, Copyright (c) 2026 Darjan Salaj) and the
-protocol notes from lambdafu/surplife (MIT, Copyright (c) 2026 Marcus Brinkmann).
-See NOTICE.md for the full attribution.
-"""
+"""Home-Assistant-independent protocol and upload state machine for Matrix panels."""
 
 from __future__ import annotations
 
@@ -412,7 +406,7 @@ class MatrixSession:
             self._begin_command()
             await self._send(clock_command(style))
 
-    async def upload_gif(self, gif: bytes, *, speed: int = 50) -> UploadResult:
+    async def upload_gif(self, gif: bytes, *, speed: int = 100) -> UploadResult:
         """Cache-check and either activate immediately or upload then activate."""
         async with self._lock:
             self._begin_command()

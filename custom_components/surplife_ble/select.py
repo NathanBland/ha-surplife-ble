@@ -1,7 +1,4 @@
-"""Clock and bundled-animation selectors for Surplife Matrix panels.
-
-Bundled animations are from dsalaj/surplife-matrix-ble (MIT, Copyright (c) 2026 Darjan Salaj).
-"""
+"""Clock and bundled-animation selectors for Surplife Matrix panels."""
 
 from __future__ import annotations
 
@@ -13,28 +10,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import MATRIX_CLOCK_STYLES
 from .coordinator import SurplifeConfigEntry, SurplifeCoordinator
+from .core.matrix_animations import MATRIX_ANIMATIONS
 from .entity import SurplifeEntity
 from .errors import command_error
 
 # Every command goes over the panel's one Bluetooth link.
 PARALLEL_UPDATES = 1
-MATRIX_ANIMATIONS = {
-    "Ambient cyberpunk": "ambient_cyberpunk.gif",
-    "CYBE glitch": "cybe_glitch.gif",
-    "Test rainbow": "test_rainbow.gif",
-    "Wobble rainbow": "wobble_rainbow.gif",
-    "Game of Life": "game_of_life.gif",
-    "Inferno": "inferno.gif",
-    "Plasma Dream": "plasma.gif",
-    "Digital Rain": "digital_rain.gif",
-    "Warp Starfield": "warp_starfield.gif",
-    "Neon Tunnel": "neon_tunnel.gif",
-    "Aurora": "aurora.gif",
-    "Fireworks": "fireworks.gif",
-    "Synthwave Grid": "synthwave_grid.gif",
-    "Equalizer": "equalizer.gif",
-    "Lava Lamp": "lava_lamp.gif",
-}
 _ANIMATION_DIR = Path(__file__).resolve().parent / "matrix_animations"
 
 
@@ -92,7 +73,7 @@ class SurplifeMatrixClock(SurplifeEntity, SelectEntity):
 
 
 class SurplifeMatrixAnimation(SurplifeEntity, SelectEntity):
-    """Play one of the bundled animations from dsalaj/surplife-matrix-ble."""
+    """Play one of the bundled Matrix animations."""
 
     _attr_translation_key = "matrix_animation"
     _attr_options = list(MATRIX_ANIMATIONS)

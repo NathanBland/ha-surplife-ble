@@ -152,13 +152,31 @@ async def test_matrix_media_upload_uses_executor_and_cache_hit(ha: SimpleNamespa
     assert coordinator._matrix_last_gif is not None
     report = matrix_gif.inspect_gif(coordinator._matrix_last_gif, width=32, height=16)
     assert report.ok
-    assert any(
-        matrix.decode_frame(packet[1])[1].startswith(b"\x0a\xea\x07") for packet in fake.writes[-2:]
-    )
+    speed_packets = [
+        matrix.decode_frame(packet[1])[1]
+        for packet in fake.writes
+        if matrix.decode_frame(packet[1])[1].startswith(b"\x0a\xea\x07")
+    ]
+    assert speed_packets
+    assert speed_packets[-1] == b"\x0a" + matrix.speed_command(100)
     assert (
         sum(matrix.decode_frame(packet[1])[1].startswith(b"\x0a\xe0\x32") for packet in fake.writes)
         == 0
     )
+
+
+@pytest.mark.asyncio
+async def test_matrix_media_upload_uses_explicit_speed(ha: SimpleNamespace) -> None:
+    coordinator, fake, _created = await _connected(ha)
+    await coordinator.async_set_matrix_speed(77)
+    await coordinator.async_upload_matrix_media(_png(), "red.png")
+    speed_packets = [
+        matrix.decode_frame(packet[1])[1]
+        for packet in fake.writes
+        if matrix.decode_frame(packet[1])[1].startswith(b"\x0a\xea\x07")
+    ]
+    assert speed_packets
+    assert speed_packets[-1] == b"\x0a" + matrix.speed_command(77)
 
 
 @pytest.mark.asyncio
@@ -200,6 +218,13 @@ async def test_disconnect_listener_schedules_one_reconnect_and_reapply(
     assert len(created) == 2
     assert coordinator.last_update_success
     assert coordinator.matrix_media_active
+    reapply_speeds = [
+        matrix.decode_frame(packet[1])[1]
+        for packet in created[1].writes
+        if matrix.decode_frame(packet[1])[1].startswith(b"\x0a\xea\x07")
+    ]
+    assert reapply_speeds
+    assert reapply_speeds[-1] == b"\x0a" + matrix.speed_command(100)
 
 
 @pytest.mark.asyncio
@@ -229,7 +254,7 @@ async def test_matrix_property_fallbacks_and_non_matrix_rejections(
     normal = ha.coordinator.SurplifeCoordinator(TaskHass(), FakeEntry())
     assert normal.matrix_grid_size == (1, 1)
     assert normal.curtain_percent() == 100
-    assert normal.matrix_speed == 50
+    assert normal.matrix_speed == 100
     with pytest.raises(ValueError, match="not a Matrix"):
         await normal.async_upload_matrix_media(_png(), "red.png")
     normal._async_matrix_disconnected()

@@ -166,6 +166,15 @@ async def test_cache_hit_activates_without_transfer() -> None:
 
 
 @pytest.mark.asyncio
+async def test_session_upload_defaults_to_speed_100() -> None:
+    transport, session, _sleeps = await _initialized()
+    gif = b"GIF89a" + bytes(range(32))
+    transport.script = [[b"\x15\xea\x05\x01"]]
+    await session.upload_gif(gif)
+    assert transport.inner_writes()[-1] == b"\x0a" + matrix.speed_command(100)
+
+
+@pytest.mark.asyncio
 async def test_cache_miss_chunks_490_bytes_and_sends_complete_sequence() -> None:
     transport, session, sleeps = await _initialized()
     gif = bytes(range(256)) * 5 + bytes(100)

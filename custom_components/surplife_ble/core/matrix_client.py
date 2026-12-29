@@ -1,8 +1,4 @@
-"""Persistent BLE client for Surplife LED Matrix panels.
-
-Framing and the connection model are based on dsalaj/surplife-matrix-ble (MIT).
-See NOTICE.md for attribution.
-"""
+"""Persistent BLE client for Surplife LED Matrix panels."""
 
 from __future__ import annotations
 
@@ -263,7 +259,7 @@ class MatrixClient:
         session = self._require_session()
         await session.clock(style)
 
-    async def upload_gif(self, gif: bytes, *, speed: int = 50) -> UploadResult:
+    async def upload_gif(self, gif: bytes, *, speed: int = 100) -> UploadResult:
         session = self._require_session()
         result = await session.upload_gif(gif, speed=speed)
         if self.state is not None:

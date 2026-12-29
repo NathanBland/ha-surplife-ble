@@ -306,6 +306,22 @@ async def test_upload_and_cache_result_update_speed_without_reconnecting() -> No
 
 
 @pytest.mark.asyncio
+async def test_upload_gif_defaults_to_speed_100() -> None:
+    fake = FakeBleak(cached=True)
+    client = _client(fake)
+    await client.connect()
+    await client.upload_gif(b"GIF89a" + bytes(30))
+    speed_packets = [
+        matrix.decode_frame(packet[1])[1]
+        for packet in fake.writes
+        if matrix.decode_frame(packet[1])[1].startswith(b"\x0a\xea\x07")
+    ]
+    assert speed_packets
+    assert speed_packets[-1] == b"\x0a" + matrix.speed_command(100)
+    assert client.state is not None and client.state.speed == 100
+
+
+@pytest.mark.asyncio
 async def test_unexpected_disconnect_notifies_once_and_intentional_disconnect_does_not() -> None:
     fake = FakeBleak()
     events: list[str] = []

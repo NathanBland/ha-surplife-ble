@@ -232,8 +232,11 @@ async def test_matrix_full_ha_entities_services_options_and_unload(
     assert animation_select.options == [
         "Ambient cyberpunk",
         "CYBE glitch",
-        "Test rainbow",
         "Wobble rainbow",
+        "Rainbow Flow",
+        "Rainbow Wave",
+        "Rainbow Prism",
+        "Rainbow Pulse",
         "Game of Life",
         "Inferno",
         "Plasma Dream",
@@ -246,10 +249,10 @@ async def test_matrix_full_ha_entities_services_options_and_unload(
         "Equalizer",
         "Lava Lamp",
     ]
-    await animation_select.async_select_option("Test rainbow")
+    await animation_select.async_select_option("Rainbow Flow")
     assert coordinator.matrix_media_active
-    assert coordinator.matrix_media_title == "Test rainbow"
-    assert animation_select.current_option == "Test rainbow"
+    assert coordinator.matrix_media_title == "Rainbow Flow"
+    assert animation_select.current_option == "Rainbow Flow"
     with pytest.raises(ServiceValidationError):
         await animation_select.async_select_option("missing")
     with (
@@ -264,9 +267,9 @@ async def test_matrix_full_ha_entities_services_options_and_unload(
     coordinator._matrix_media_title = "red.png"
     animation_select._handle_coordinator_update()
     assert animation_select.current_option is None
-    coordinator._matrix_media_title = "Test rainbow"
+    coordinator._matrix_media_title = "Rainbow Flow"
     animation_select._handle_coordinator_update()
-    assert animation_select.current_option == "Test rainbow"
+    assert animation_select.current_option == "Rainbow Flow"
     speed = hass.data["number"].get_entity(entities["number"])
     assert speed is not None
     with (
@@ -305,7 +308,7 @@ async def test_matrix_full_ha_entities_services_options_and_unload(
 
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     assert diagnostics["matrix"]["grid_size"] == [32, 16]
-    assert diagnostics["matrix"]["media_title"] == "Test rainbow"
+    assert diagnostics["matrix"]["media_title"] == "Rainbow Flow"
     assert diagnostics["matrix"]["reapply_last_media"] is True
 
     assert await hass.config_entries.async_unload(entry.entry_id)

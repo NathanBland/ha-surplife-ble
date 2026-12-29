@@ -203,7 +203,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._matrix_media_title: str | None = None
         self._matrix_media_active = False
         self._matrix_last_gif: bytes | None = None
-        self._matrix_speed = 50
+        self._matrix_speed = 100
         self._ble_device: BLEDevice | None = None
         self._advertisement: AdvertisementData | None = None
         self._was_available: bool = False
@@ -783,7 +783,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             await self._async_command(
                 "upload_gif",
                 self._matrix_last_gif,
-                speed=self.matrix_speed,
+                speed=self._matrix_speed,
                 _timeout=_UPLOAD_TIMEOUT_SECONDS,
                 _retry=False,
             )
@@ -1404,7 +1404,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         )
         if self.data is not None and self.data.power is False:
             await self.async_set_power(True)
-        speed = self.matrix_speed
+        speed = self._matrix_speed
         await self._async_command(
             "upload_gif",
             encoded,
@@ -1412,7 +1412,6 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             _timeout=_UPLOAD_TIMEOUT_SECONDS,
             _retry=False,
         )
-        self._matrix_speed = speed
         self._matrix_last_gif = encoded
         self._matrix_media_title = name
         self._matrix_media_active = True

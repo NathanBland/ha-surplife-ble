@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from custom_components.surplife_ble.core import matrix_gif as gif
+from custom_components.surplife_ble.core.matrix_animations import MATRIX_ANIMATIONS
 
 
 def _encoded(image: Image.Image, image_format: str = "PNG", **kwargs: object) -> bytes:
@@ -316,8 +317,11 @@ def test_inspect_gif_reports_all_envelope_violations_and_dimension_mismatch() ->
     [
         "ambient_cyberpunk.gif",
         "cybe_glitch.gif",
-        "test_rainbow.gif",
         "wobble_rainbow.gif",
+        "rainbow_flow.gif",
+        "rainbow_wave.gif",
+        "rainbow_prism.gif",
+        "rainbow_pulse.gif",
         "game_of_life.gif",
         "inferno.gif",
         "plasma.gif",
@@ -338,21 +342,41 @@ def test_bundled_reference_animation_converts_to_safe_panel_gif(filename: str) -
     assert (source_report.width, source_report.height) == (90, 12)
     assert source_report.global_color_table
     assert source_report.local_color_tables == 0
-    if filename in ("ambient_cyberpunk.gif", "cybe_glitch.gif"):
-        assert source_report.frames == 90
-    elif filename == "test_rainbow.gif":
-        assert source_report.frames == 24
-        assert source_report.min_frame_delay_ms == 120
-    else:
-        assert source_report.frames == 60
-        assert source_report.min_frame_delay_ms == 100
+    assert source_report.size_bytes <= gif.MAX_BYTES
+    assert 2 << (source[10] & 7) == 128
+    assert source_report.frames == 60
+    assert source_report.min_frame_delay_ms == 100
     output = gif.encode_image(source, 96, 16, "fill")
     report = gif.inspect_gif(output, width=96, height=16)
     assert report.ok
-    assert 1 <= report.frames <= gif.MAX_FRAMES
+    assert report.frames == 60
     assert report.size_bytes <= gif.MAX_BYTES
     assert report.local_color_tables == 0
     assert 2 << (output[10] & 7) == 128
+    assert set(report.frame_delays_ms) == {100}
+
+
+def test_matrix_animation_catalog_matches_assets_and_readme_previews() -> None:
+    root = Path(__file__).parents[1]
+    assets = root / "custom_components" / "surplife_ble" / "matrix_animations"
+    previews = root / "docs" / "images" / "matrix-animations"
+    assert {path.name for path in assets.glob("*.gif")} == set(MATRIX_ANIMATIONS.values())
+    expected_previews = {f"{name.lower().replace(' ', '-')}.gif" for name in MATRIX_ANIMATIONS}
+    assert {path.name for path in previews.glob("*.gif")} == expected_previews
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert readme.count("docs/images/matrix-animations/") == len(MATRIX_ANIMATIONS)
+    for preview_name in expected_previews:
+        assert f"docs/images/matrix-animations/{preview_name}" in readme
+        preview = gif.inspect_gif(
+            (previews / preview_name).read_bytes(),
+            width=270,
+            height=36,
+            max_bytes=None,
+            strict=False,
+        )
+        assert (preview.width, preview.height) == (270, 36)
+        assert preview.frames == 60
+        assert set(preview.frame_delays_ms) == {100}
 
 
 def test_inspect_gif_reports_violations_without_raising_when_not_strict() -> None:

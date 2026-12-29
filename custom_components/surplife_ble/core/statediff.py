@@ -39,7 +39,7 @@ class FieldAnnotation:
 # Annotations derived from the codebase's current understanding and
 # verified by state-diff captures on 2026-08-26.
 # - "confirmed" fields are verified by at least two independent capture pairs.
-# - "hypothesis" fields are documented in NOTICE.md/CAPTURE_WORKFLOW.md but
+# - "hypothesis" fields are documented in CAPTURE_WORKFLOW.md but
 #   not yet verified for the DX23012.
 # - "extended-hypothesis" fields are decoded in the extended-custom codec for
 #   known models (0x77/0x82/0xB6) and may NOT apply to the IOTBT layout.
