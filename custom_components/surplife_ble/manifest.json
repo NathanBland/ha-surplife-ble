@@ -21,7 +21,7 @@
   "issue_tracker": "https://github.com/NathanBland/ha-surplife-ble/issues",
   "requirements": [
     "bleak-retry-connector>=3.8.0",
-    "Pillow>=11.3.0,<13"
+    "Pillow>=11.3.0"
   ],
   "version": "0.5.0"
 }

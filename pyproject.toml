@@ -12,7 +12,7 @@ license = "MIT"
 authors = [{ name = "Nathan Bland" }]
 dependencies = [
   "bleak>=2.0,<4",
-  "Pillow>=11.3.0,<13",
+  "Pillow>=11.3.0",
 ]
 
 [project.optional-dependencies]
