@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime
 from typing import Any
 
@@ -302,8 +303,6 @@ async def test_upload_and_cache_result_update_speed_without_reconnecting() -> No
     assert result.cached is True
     assert client.state is not None and client.state.speed == 60
     assert len(fake.writes) == count + 2
-    await client.clear_cache()
-    assert fake.cache_cleared
 
 
 @pytest.mark.asyncio
@@ -332,6 +331,7 @@ async def test_unexpected_disconnect_notifies_once_and_intentional_disconnect_do
     client.mark_disconnected(fake)
     assert events == ["up", "down"]
     assert client._client is None
+    assert fake.cache_cleared is True
 
 
 @pytest.mark.asyncio
@@ -360,7 +360,61 @@ async def test_failed_handshake_disconnects_and_clears_client(
         await client.connect()
     assert client._client is None
     assert not fake.is_connected
+    assert fake.cache_cleared is True
     assert not client.connected
+
+
+@pytest.mark.asyncio
+async def test_cache_clear_failures_do_not_block_disconnect_or_failed_connect(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="custom_components.surplife_ble.core.matrix_client")
+
+    async def failing_clear() -> None:
+        raise RuntimeError("cache clear failed")
+
+    fake = FakeBleak()
+    fake.clear_cache = failing_clear  # type: ignore[method-assign]
+    client = _client(fake)
+    await client.connect()
+    await client.disconnect()
+    assert client._client is None
+    assert not fake.is_connected
+
+    broken = FakeBleak(respond=False)
+    broken.clear_cache = failing_clear  # type: ignore[method-assign]
+    broken_client = _client(broken)
+
+    class FailingSession(matrix.MatrixSession):
+        async def initialize(self, now: datetime) -> matrix.MatrixStatus:
+            raise TimeoutError("handshake timeout")
+
+    monkeypatch.setattr(
+        "custom_components.surplife_ble.core.matrix_client.MatrixSession",
+        FailingSession,
+    )
+    with pytest.raises(TimeoutError, match="handshake"):
+        await broken_client.connect()
+    assert broken_client._client is None
+    assert not broken.is_connected
+    assert "cache clear failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_clear_cache_skips_legacy_bleak_wrapper() -> None:
+    from bleak import BleakClient
+
+    class LegacyClient(BleakClient):
+        called = False
+
+        async def clear_cache(self) -> bool:
+            type(self).called = True
+            return True
+
+    legacy = object.__new__(LegacyClient)
+    await MatrixClient._clear_client_cache(legacy)  # type: ignore[arg-type]
+    assert LegacyClient.called is False
 
 
 @pytest.mark.asyncio
@@ -384,11 +438,12 @@ async def test_mtu_acquire_malformed_notification_and_async_cache_clear() -> Non
     assert client.grid_size == (32, 16)
     await client.disconnect()
     assert client._client is None
+    assert cleared is False
     await client.connect()
     assert backend.called
     fake.callbacks[matrix.NOTIFY_UUID](None, bytearray(b"\x02\x01\x80\x00\x00\x00\x00\x01"))
     assert client.resolved
-    await client.clear_cache()
+    await client.disconnect()
     assert cleared
 
 

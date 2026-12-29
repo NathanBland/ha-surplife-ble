@@ -313,6 +313,64 @@ async def test_matrix_full_ha_entities_services_options_and_unload(
     assert not coordinator.client.connected
 
 
+async def test_matrix_reconnect_limit_issue_and_command_recovery(
+    hass: HomeAssistant,
+    ble_route: dict[str, Any],
+) -> None:
+    entry = _entry(hass)
+    first = FakeBleak()
+    recovery = FakeBleak()
+    attempts = 0
+
+    async def connect(*_args: Any, **_kwargs: Any) -> FakeBleak:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return first
+        if attempts <= 4:
+            raise TimeoutError("handshake timed out")
+        return recovery
+
+    with patch("custom_components.surplife_ble.coordinator.establish_connection", connect):
+        await setup(hass, entry)
+        coordinator = entry.runtime_data.coordinator
+        coordinator._matrix_sleep = AsyncMock(return_value=None)
+        assert attempts == 1
+        light_id = _entities(hass, entry)["light"]
+
+        first.is_connected = False
+        coordinator.client.mark_disconnected(first)
+        task = coordinator._matrix_reconnect_task
+        assert task is not None
+        await task
+        assert attempts == 4
+        assert coordinator._matrix_reconnect_stopped is True
+        registry = ir.async_get(hass)
+        issue = registry.async_get_issue(DOMAIN, f"matrix_reconnect_stopped_{entry.entry_id}")
+        assert issue is not None
+        assert issue.severity is ir.IssueSeverity.WARNING
+        assert issue.translation_placeholders == {
+            "name": "Matrix panel",
+            "attempts": "3",
+        }
+        assert coordinator.device_available is True
+
+        await hass.services.async_call(
+            "light",
+            "turn_off",
+            {"entity_id": light_id},
+            blocking=True,
+        )
+        assert attempts == 5
+        assert coordinator._matrix_reconnect_stopped is False
+        assert (
+            registry.async_get_issue(DOMAIN, f"matrix_reconnect_stopped_{entry.entry_id}") is None
+        )
+        state = hass.states.get(light_id)
+        assert state is not None and state.state == "off"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_matrix_config_flow_probes_and_persists_geometry(
     hass: HomeAssistant,
     ble_route: dict[str, Any],

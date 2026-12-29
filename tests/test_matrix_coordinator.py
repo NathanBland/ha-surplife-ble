@@ -290,17 +290,18 @@ async def test_reconnect_loop_reports_unexpected_exception_and_backs_off(
 
     coordinator._matrix_sleep = stop_after_backoff
     await coordinator._async_matrix_reconnect_loop()
-    assert coordinator._matrix_failures == 1
+    assert coordinator._matrix_failures == 0
+    assert coordinator._matrix_reapply_failures == 1
     coordinator._matrix_closing = True
     coordinator._async_matrix_disconnected()
 
 
 @pytest.mark.asyncio
-async def test_reconnect_loop_cools_down_then_recovers_after_failed_attempts(
+async def test_reconnect_loop_stops_after_three_failed_connection_attempts(
     ha: SimpleNamespace,
 ) -> None:
     coordinator, _fake, _created = await _connected(ha)
-    coordinator._matrix_failures = 4
+    coordinator._matrix_failures = 2
     coordinator.last_update_success = False
     coordinator.async_refresh = AsyncMock(return_value=None)
     delays: list[float] = []
@@ -310,9 +311,120 @@ async def test_reconnect_loop_cools_down_then_recovers_after_failed_attempts(
         coordinator._matrix_closing = True
 
     coordinator._matrix_sleep = sleep
+    assert coordinator.device_available is False
+    await coordinator._async_matrix_reconnect_loop()
+    assert delays == []
+    assert coordinator._matrix_failures == 3
+    assert coordinator._matrix_reconnect_stopped is True
+    assert coordinator.device_available is True
+    issue = ha.raised_issues["matrix_reconnect_stopped_entry1"]
+    assert issue["translation_key"] == "matrix_reconnect_stopped"
+    assert issue["translation_placeholders"] == {"name": "Test curtain", "attempts": "3"}
+
+
+@pytest.mark.asyncio
+async def test_reconnect_loop_stops_after_unexpected_disconnected_errors(
+    ha: SimpleNamespace,
+) -> None:
+    coordinator, _placeholder, _created = await _coordinator(ha)
+    coordinator.async_refresh = AsyncMock(side_effect=RuntimeError("refresh failed"))
+    delays: list[float] = []
+
+    async def sleep(delay: float) -> None:
+        delays.append(delay)
+
+    coordinator._matrix_sleep = sleep
+    await coordinator._async_matrix_reconnect_loop()
+    assert delays == [15.0, 30.0]
+    assert coordinator._matrix_failures == 3
+    assert coordinator._matrix_reconnect_stopped is True
+    assert "matrix_reconnect_stopped_entry1" in ha.raised_issues
+
+
+@pytest.mark.asyncio
+async def test_reconnect_loop_cools_down_after_connected_unexpected_errors(
+    ha: SimpleNamespace,
+) -> None:
+    coordinator, _fake, _created = await _connected(ha)
+    coordinator._matrix_reapply_failures = 2
+    coordinator.async_refresh = AsyncMock(side_effect=RuntimeError("refresh failed"))
+    delays: list[float] = []
+
+    async def sleep(delay: float) -> None:
+        delays.append(delay)
+        coordinator._matrix_closing = True
+
+    coordinator._matrix_sleep = sleep
     await coordinator._async_matrix_reconnect_loop()
     assert delays == [900.0]
+    assert coordinator._matrix_reapply_failures == 0
+    assert coordinator._matrix_reconnect_stopped is False
+
+
+@pytest.mark.asyncio
+async def test_reconnect_stops_after_three_connection_attempts_and_command_resets(
+    ha: SimpleNamespace,
+) -> None:
+    coordinator, _placeholder, created = await _coordinator(ha)
+    coordinator._matrix_sleep = _no_sleep
+
+    async def refresh() -> None:
+        coordinator.data = await coordinator._async_update_data()
+        coordinator.last_update_success = True
+
+    coordinator.async_refresh = refresh
+    original_factory = coordinator._async_client_factory
+    fail_connects = True
+
+    async def factory(device: object) -> FakeBleak:
+        fake = await original_factory(device)
+        if fail_connects:
+
+            async def failing_connect() -> bool:
+                raise TimeoutError("handshake timed out")
+
+            fake.connect = failing_connect  # type: ignore[method-assign]
+        return fake
+
+    coordinator._async_client_factory = factory
+    coordinator._schedule_matrix_reconnect()
+    task = coordinator._matrix_reconnect_task
+    assert task is not None
+    await task
+    assert len(created) == 3
+    assert coordinator._matrix_failures == 3
+    assert coordinator._matrix_reconnect_stopped is True
+    assert "matrix_reconnect_stopped_entry1" in ha.raised_issues
+
+    tasks_before = len(coordinator.hass.created)
+    coordinator._schedule_matrix_reconnect()
+    assert len(coordinator.hass.created) == tasks_before
+
+    coordinator._matrix_reapply_failures = 2
+    with pytest.raises(ha.coordinator.ConnectionFailed):
+        await coordinator.async_set_power(True)
+    assert len(created) == 4
+    assert coordinator._matrix_reconnect_stopped is True
+    assert coordinator._matrix_reapply_failures == 2
+    assert "matrix_reconnect_stopped_entry1" in ha.raised_issues
+
+    fail_connects = False
+    await coordinator.async_set_power(True)
+    assert len(created) == 5
     assert coordinator._matrix_failures == 0
+    assert coordinator._matrix_reapply_failures == 0
+    assert coordinator._matrix_reconnect_stopped is False
+    assert "matrix_reconnect_stopped_entry1" not in ha.raised_issues
+
+
+@pytest.mark.asyncio
+async def test_successful_handshake_keeps_reapply_failure_counter(ha: SimpleNamespace) -> None:
+    coordinator, _fake, _created = await _connected(ha)
+    coordinator._matrix_failures = 2
+    coordinator._matrix_reapply_failures = 2
+    coordinator._async_matrix_connected()
+    assert coordinator._matrix_failures == 0
+    assert coordinator._matrix_reapply_failures == 2
 
 
 @pytest.mark.asyncio
@@ -337,7 +449,7 @@ async def test_reconnect_loop_waits_for_route_without_spending_attempts(
 @pytest.mark.asyncio
 async def test_repeated_reapply_failures_enter_cooldown(ha: SimpleNamespace) -> None:
     coordinator, _fake, _created = await _connected(ha)
-    coordinator._matrix_failures = 4
+    coordinator._matrix_reapply_failures = 2
     coordinator.last_update_success = True
     coordinator.async_refresh = AsyncMock(return_value=None)
     coordinator._async_matrix_reapply = AsyncMock(return_value=False)
@@ -350,16 +462,8 @@ async def test_repeated_reapply_failures_enter_cooldown(ha: SimpleNamespace) -> 
     coordinator._matrix_sleep = sleep
     await coordinator._async_matrix_reconnect_loop()
     assert delays == [900.0]
+    assert coordinator._matrix_reapply_failures == 0
     assert coordinator._matrix_failures == 0
-
-
-def test_bleak_failure_is_found_through_connection_wrapper(ha: SimpleNamespace) -> None:
-    from bleak.exc import BleakError
-
-    wrapped = RuntimeError("connect wrapper")
-    wrapped.__cause__ = BleakError("stale services")
-    assert ha.coordinator._caused_by_bleak_error(wrapped) is True
-    assert ha.coordinator._caused_by_bleak_error(RuntimeError("other")) is False
 
 
 def test_backoff_is_bounded_and_deterministic(ha: SimpleNamespace) -> None:

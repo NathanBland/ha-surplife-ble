@@ -64,13 +64,13 @@ class UploadResult:
 
 @dataclass(slots=True)
 class MatrixFramer:
-    """Wrap inner payloads with a 16-bit sequence starting at 0x0100."""
+    """Wrap payloads like the app: fixed 0x01 flags and an 8-bit sequence."""
 
-    sequence: int = 0x0100
+    sequence: int = 0
     length_mode: str = "be16"
 
     def wrap(self, inner: bytes, *, length_mode: str | None = None) -> bytes:
-        """Frame one payload in the panel's 16-bit sequence or legacy u8 layout."""
+        """Frame one payload in the panel's v1 or legacy u8 layout."""
         data = bytes(inner)
         if not data:
             raise ValueError("an inner packet must contain at least one byte")
@@ -81,24 +81,18 @@ class MatrixFramer:
             raise ValueError("inner packet is too long for the framing")
         if mode == "u8" and len(data) > 0xFF:
             raise ValueError("u8 framing cannot encode more than 255 bytes")
-        self.sequence = (self.sequence + 1) & 0xFFFF
+        self.sequence = (self.sequence + 1) & 0xFF
         length = (len(data) - 1).to_bytes(2, "big")
         if mode == "be16":
             return (
-                self.sequence.to_bytes(2, "big")
+                b"\x01"
+                + bytes((self.sequence,))
                 + b"\x80\x00"
                 + length
                 + len(data).to_bytes(2, "big")
                 + data
             )
-        return (
-            b"\x00"
-            + bytes((self.sequence & 0xFF,))
-            + b"\x80\x00"
-            + length
-            + bytes((len(data),))
-            + data
-        )
+        return b"\x00" + bytes((self.sequence,)) + b"\x80\x00" + length + bytes((len(data),)) + data
 
 
 def decode_frame(raw: bytes) -> tuple[int, bytes]:

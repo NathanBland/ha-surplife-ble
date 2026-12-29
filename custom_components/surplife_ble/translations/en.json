@@ -468,6 +468,10 @@
     "unsupported_product": {
       "title": "{name} is an unknown Surplife product",
       "description": "{name} reports product ID {product_id} (version {version}), which the Surplife app's product list doesn't have. It may work only partly. Please open an issue with the light's diagnostics so it can be added."
+    },
+    "matrix_reconnect_stopped": {
+      "title": "{name} stopped reconnecting",
+      "description": "Automatic reconnection to {name} stopped after {attempts} failed connection attempts. Make sure no other phone or app is connected, and power-cycle the panel if it still does not respond. Then send a command or reload the integration to try again."
     }
   },
   "device_automation": {

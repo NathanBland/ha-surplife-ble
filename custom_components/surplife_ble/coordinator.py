@@ -73,7 +73,12 @@ from .core.products import curtain_grid_size as product_curtain_grid_size
 from .core.products import product_for
 from .core.protocol import COLOR_SWAPS, IOTBT_PIXEL_POINTS
 from .errors import locked
-from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
+from .issues import (
+    MATRIX_RECONNECT_STOPPED,
+    OUT_OF_CONNECTION_SLOTS,
+    UNSUPPORTED_PRODUCT,
+    async_set_issue,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -124,19 +129,10 @@ _PROBE_BACKOFF_MAX_SECONDS = 300.0
 _PUSH_QUIET_SECONDS = 1.0
 _MATRIX_RECONNECT_BASE_SECONDS = 15.0
 _MATRIX_RECONNECT_MAX_SECONDS = 300.0
-_MATRIX_RECONNECT_MAX_FAILURES = 5
+_MATRIX_RECONNECT_MAX_FAILURES = 3
 _MATRIX_RECONNECT_IDLE_SECONDS = 60.0
 _MATRIX_RECONNECT_COOLDOWN_SECONDS = 900.0
 _MATRIX_COMMAND_TIMEOUT_SECONDS = 20.0
-
-
-def _caused_by_bleak_error(err: BaseException) -> bool:
-    current: BaseException | None = err
-    while current is not None:
-        if isinstance(current, BleakError):
-            return True
-        current = current.__cause__
-    return False
 
 
 def matrix_backoff_delay(failure: int) -> float:
@@ -197,7 +193,10 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self.address: str = entry.data[CONF_ADDRESS]
         self.client: LightClient | MatrixClient | None = None
         self._matrix_reconnect_task: Any = None
+        self._matrix_reconnect_active = False
         self._matrix_failures = 0
+        self._matrix_reapply_failures = 0
+        self._matrix_reconnect_stopped = False
         self._matrix_closing = False
         self._matrix_sleep = asyncio.sleep
         self._matrix_clock_style: int | None = None
@@ -294,10 +293,13 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """
         if self.is_matrix:
             return bool(
-                self.last_update_success
-                and isinstance(self.client, MatrixClient)
-                and self.client.connected
-                and self.client.resolved
+                self._matrix_reconnect_stopped
+                or (
+                    self.last_update_success
+                    and isinstance(self.client, MatrixClient)
+                    and self.client.connected
+                    and self.client.resolved
+                )
             )
         if self.keep_connected:
             return self.last_update_success
@@ -649,6 +651,9 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         return self._matrix_last_gif is not None
 
     def _async_matrix_connected(self) -> None:
+        self._matrix_failures = 0
+        self._matrix_reconnect_stopped = False
+        async_set_issue(self.hass, self.config_entry, MATRIX_RECONNECT_STOPPED, False)
         self._async_mark_available()
 
     def _async_mark_available(self) -> None:
@@ -664,59 +669,105 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._schedule_matrix_reconnect()
 
     def _schedule_matrix_reconnect(self) -> None:
-        if self._matrix_closing or not self._entry_matrix:
+        if (
+            self._matrix_closing
+            or not self._entry_matrix
+            or self._matrix_reconnect_stopped
+            or self._matrix_reconnect_active
+        ):
             return
-        task = self._matrix_reconnect_task
-        if task is not None and not task.done():
-            return
-        self._matrix_reconnect_task = self.hass.async_create_task(
-            self._async_matrix_reconnect_loop()
+        self._matrix_reconnect_active = True
+        try:
+            self._matrix_reconnect_task = self.hass.async_create_task(
+                self._async_matrix_reconnect_loop()
+            )
+        except Exception:
+            self._matrix_reconnect_active = False
+            raise
+
+    def _stop_matrix_reconnect(self) -> None:
+        self._matrix_reconnect_stopped = True
+        self.last_update_success = False
+        self.async_update_listeners()
+        _LOGGER.warning(
+            "Matrix reconnect for %s stopped after %s failed connection attempts; "
+            "a power cycle may be required",
+            self.address,
+            self._matrix_failures,
+        )
+        async_set_issue(
+            self.hass,
+            self.config_entry,
+            MATRIX_RECONNECT_STOPPED,
+            True,
+            attempts=str(self._matrix_failures),
         )
 
     async def _async_matrix_reconnect_loop(self) -> None:
-        while not self._matrix_closing:
-            try:
-                if not self.is_ble_visible():
-                    self._matrix_failures = 0
-                    await self._matrix_sleep(_MATRIX_RECONNECT_IDLE_SECONDS)
-                    continue
-                await self.async_refresh()
-                if (
-                    self.last_update_success
-                    and isinstance(self.client, MatrixClient)
-                    and self.client.resolved
-                ):
-                    if await self._async_matrix_reapply():
+        try:
+            while not self._matrix_closing:
+                try:
+                    if not self.is_ble_visible():
                         self._matrix_failures = 0
+                        await self._matrix_sleep(_MATRIX_RECONNECT_IDLE_SECONDS)
+                        continue
+                    await self.async_refresh()
+                    if (
+                        self.last_update_success
+                        and isinstance(self.client, MatrixClient)
+                        and self.client.resolved
+                    ):
+                        if await self._async_matrix_reapply():
+                            self._matrix_failures = 0
+                            self._matrix_reapply_failures = 0
+                            return
+                        self._matrix_reapply_failures += 1
+                        if self._matrix_reapply_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                            _LOGGER.warning(
+                                "Matrix reconnect for %s cooling down for %ss "
+                                "after %s failed media attempts",
+                                self.address,
+                                _MATRIX_RECONNECT_COOLDOWN_SECONDS,
+                                self._matrix_reapply_failures,
+                            )
+                            await self._matrix_sleep(_MATRIX_RECONNECT_COOLDOWN_SECONDS)
+                            self._matrix_reapply_failures = 0
+                            continue
+                        await self._matrix_sleep(
+                            matrix_backoff_delay(self._matrix_reapply_failures)
+                        )
+                        continue
+                    self._matrix_failures += 1
+                    if self._matrix_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                        self._stop_matrix_reconnect()
                         return
-                    self._matrix_failures += 1
-                else:
-                    self._matrix_failures += 1
-                if self._matrix_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
-                    _LOGGER.warning(
-                        "Matrix reconnect for %s cooling down for %ss after %s failed attempts",
-                        self.address,
-                        _MATRIX_RECONNECT_COOLDOWN_SECONDS,
-                        self._matrix_failures,
-                    )
-                    await self._matrix_sleep(_MATRIX_RECONNECT_COOLDOWN_SECONDS)
-                    self._matrix_failures = 0
-                    continue
-                await self._matrix_sleep(matrix_backoff_delay(self._matrix_failures))
-            except asyncio.CancelledError:
-                raise
-            except Exception as err:
-                _LOGGER.warning("Matrix reconnect for %s stopped: %s", self.address, err)
-                self._matrix_failures += 1
-                if self._matrix_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
-                    _LOGGER.warning(
-                        "Matrix reconnect for %s cooling down after unexpected error",
-                        self.address,
-                    )
-                    await self._matrix_sleep(_MATRIX_RECONNECT_COOLDOWN_SECONDS)
-                    self._matrix_failures = 0
-                else:
                     await self._matrix_sleep(matrix_backoff_delay(self._matrix_failures))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:
+                    _LOGGER.warning("Matrix reconnect for %s stopped: %s", self.address, err)
+                    connected = isinstance(self.client, MatrixClient) and self.client.resolved
+                    if not connected:
+                        self._matrix_failures += 1
+                        if self._matrix_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                            self._stop_matrix_reconnect()
+                            return
+                        await self._matrix_sleep(matrix_backoff_delay(self._matrix_failures))
+                        continue
+                    self._matrix_reapply_failures += 1
+                    if self._matrix_reapply_failures >= _MATRIX_RECONNECT_MAX_FAILURES:
+                        _LOGGER.warning(
+                            "Matrix reconnect for %s cooling down after unexpected error",
+                            self.address,
+                        )
+                        await self._matrix_sleep(_MATRIX_RECONNECT_COOLDOWN_SECONDS)
+                        self._matrix_reapply_failures = 0
+                    else:
+                        await self._matrix_sleep(
+                            matrix_backoff_delay(self._matrix_reapply_failures)
+                        )
+        finally:
+            self._matrix_reconnect_active = False
 
     async def _async_matrix_delay(self, delay: float) -> None:
         await self._matrix_sleep(delay)
@@ -794,7 +845,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         """Drop the BLE connection so the next operation reconnects from scratch."""
         if self.client is None:
             return
-        if clear_cache:
+        if clear_cache and not isinstance(self.client, MatrixClient):
             await self.client.clear_cache()
         with suppress(Exception):
             async with asyncio.timeout(_DISCONNECT_TIMEOUT_SECONDS):
@@ -941,7 +992,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
                 try:
                     state = await self._async_poll()
                 except Exception as err:
-                    await self._async_reset_connection(clear_cache=_caused_by_bleak_error(err))
+                    await self._async_reset_connection()
                     self._schedule_matrix_reconnect()
                     raise UpdateFailed(_failure_reason(err)) from err
                 self._record_success()
@@ -1032,7 +1083,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             raise locked(err) from err
         except Exception as err:
             if self.is_matrix and not isinstance(err, ValueError):
-                await self._async_reset_connection(clear_cache=_caused_by_bleak_error(err))
+                await self._async_reset_connection()
                 self._schedule_matrix_reconnect()
             raise
         finally:
@@ -1049,6 +1100,7 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
                     await getattr(client, method)(*args, **kwargs)
                 assert client.state is not None
                 self._matrix_failures = 0
+                self._matrix_reapply_failures = 0
                 self._record_success()
                 self.async_set_updated_data(client.state)
                 return client.state

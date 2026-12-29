@@ -9,6 +9,7 @@ Evidence key:
 - **[J]** Java class/method, decompiled through REA.
 - **[A]** a key in a bundled asset JSON (`assets/flutter_assets/packages/...`).
 - **[D]** a Dart string in `libapp.so` (a name only; behavior inferred).
+- **[B]** Dart AOT package/class/method and call target recovered with Blutter; function bodies are disassembly, not source.
 - **[R]** a repo `file:line`.
 
 Confidence: **Confirmed** = byte-exact from code or template. **Inferred** = consistent evidence, but Dart decides the final value. **Unknown** = not recoverable statically.
@@ -349,3 +350,57 @@ and 101/102 appear in every list.
   170 and the rest of the symphony E1 family) now stay controllable in any mode.
 - The state does not report the animation's brightness.
 - The lamp resumes the animation after power off/on.
+
+## 11. Dart AOT transport and Matrix animation findings (Blutter, 2026-12-29)
+
+Source: the same Surplife 1.6.5 APK's `libapp.so` (Dart 3.11.0, AOT snapshot
+`78da37fed6bf1489361a312568249f3f`, Android arm64), analyzed with Blutter
+`main` commit `4a60ac6` and a local Capstone 5 build. Blutter reconstructs
+package/class/method names, call targets and disassembly; it does not recover
+original Dart source.
+
+### 11.1 Dart BLE stack
+
+The Dart layer has its own GATT stack in addition to the Java classes in §2:
+
+- `briturn_core/face_services/ble/fbp_ble_service.dart` wraps FlutterBluePlus.
+  `FBPBleService.connectWithId` passes `requestMtu: 512` and
+  `autoDiscoverServices: true` [B].
+- `FBPBleService.connect` calls `clearGattCache()` after a failed
+  `_internalConnect` attempt before retrying [B]. On disconnect,
+  `ZGGattConnection.close` calls `GattConnection.disConnect`, which removes the
+  pending-request state and closes the link [B].
+- `BleWifiStateMixinManager` keeps live connections in a map keyed by unified
+  MAC. `_seizeConnection` evicts old entries when the configured cap is exceeded,
+  and `_internalDisconnectDevice` clears pending requests and auth state before
+  closing the evicted connection [B].
+- `ZGGattConnection.sendData` builds transport packets with
+  `zg_ble_protocol/src/transport_protocol.dart::createGattSendPackages`. The
+  maximum lower-layer frame length is the current `mtuNow()` minus 6 bytes, and
+  V1 framing is selected for BLE version >= 8 [B]. This matches the V1 header
+  layout in §2.2 (fixed `0x01` control byte and 8-bit sequence).
+- `GattConnection.sendData` iterates the generated fragments sequentially and
+  awaits each `FBPBleService.writeCharacteristic` call. The Dart path passes
+  `withoutResponse: false`, i.e. GATT write with response for each fragment [B].
+  The Java path (§2.1) chooses the write type per command via `reliable`.
+
+### 11.2 Matrix animation path in Dart
+
+- `command_protocol_lib/wifi&ble/screen_light_EA.dart` contains
+  `buildScreenLightAnimationCommand` (starts with `ea 23`) and
+  `buildEA24ScreenLightAnimationCommand` (starts with `ea 24 00`) [B].
+- `AnimationCommandManager` routes product ID `0xDD` (221) to
+  `PixelCarCommandManager`, or `PixelCarCommandManagerV4` when its version field
+  is >= 4 [B]. Those managers build animation frames, JSON metadata and
+  `ea 23`/`ea 24` animation files; they are the Dart path used for the
+  96x16 Matrix family.
+- The Dart path uses persistent per-device connections and does not contain a
+  hidden reset or recovery command for a firmware-locked panel [B].
+
+Our Matrix implementation keeps selective GATT response for large packets and
+write-without-response for small commands because that is what the panel was
+verified to accept on hardware (see `core/matrix_client.py`). It also clears the
+GATT cache on failed connect and disconnect when the Bleak client has a real
+implementation, skips bleak-retry-connector's no-op wrapper, bounds automatic
+reconnect attempts, keeps the entities available for a manual retry after the
+limit, and keeps one serialized persistent session per panel.

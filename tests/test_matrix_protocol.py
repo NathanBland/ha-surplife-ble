@@ -76,11 +76,11 @@ def test_wrap_v0_has_u8_length_and_rejects_over_255_bytes() -> None:
 def test_wrap_v1_supports_upload_sized_payload_and_sequence_wraps() -> None:
     framer = matrix.MatrixFramer()
     framer.wrap(bytes(500))
-    assert framer.sequence == 257
-    framer.sequence = 0xFFFF
+    assert framer.sequence == 1
+    framer.sequence = 0xFF
     packet = framer.wrap(bytes(500))
     assert framer.sequence == 0
-    assert packet[0:2] == b"\x00\x00"
+    assert packet[0:2] == b"\x01\x00"
     assert int.from_bytes(packet[6:8], "big") == 500
     assert int.from_bytes(packet[4:6], "big") == 499
 

@@ -15,6 +15,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol, cast
 
+from bleak import BleakClient
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 
@@ -57,12 +58,18 @@ class MatrixTransport:
 
     def __init__(self, client: MatrixBleakClientLike) -> None:
         self._client = client
+        self._write_lock = asyncio.Lock()
 
     async def write(self, packet: bytes) -> None:
         # Large upload segments need GATT delivery confirmation; small commands
         # must stay write-without-response for the panel to emit its notifications.
         response = len(packet) > 64
-        await self._client.write_gatt_char(WRITE_UUID, packet, response=response)
+        async with self._write_lock:
+            await self._client.write_gatt_char(WRITE_UUID, packet, response=response)
+            if not response:
+                # The app waits for onCharacteristicWrite before queueing the next
+                # write; Bleak has no callback here, so leave a short delivery gap.
+                await asyncio.sleep(0.02)
 
 
 class MatrixClient:
@@ -178,6 +185,7 @@ class MatrixClient:
             if self._connected_listener is not None:
                 self._connected_listener()
         except Exception:
+            await self._clear_client_cache(bleak_client)
             with suppress(Exception):
                 await bleak_client.disconnect()
             self._client = None
@@ -203,6 +211,7 @@ class MatrixClient:
         if client is None:
             return
         try:
+            await self._clear_client_cache(client)
             with suppress(Exception):
                 await client.stop_notify(NOTIFY_UUID)
             if client.is_connected:
@@ -214,13 +223,21 @@ class MatrixClient:
         finally:
             self._client = None
 
-    async def clear_cache(self) -> None:
-        """Drop cached services when the Bleak client supports it."""
-        clear = getattr(self._client, "clear_cache", None)
-        if clear is not None:
+    @staticmethod
+    async def _clear_client_cache(client: MatrixBleakClientLike) -> None:
+        target: object = client
+        clear = getattr(target, "clear_cache", None)
+        if clear is None:
+            return
+        if isinstance(target, BleakClient) and not hasattr(BleakClient, "clear_cache"):
+            # bleak-retry-connector wraps its no-op clear_cache with a warning.
+            return
+        try:
             result = clear()
             if inspect.isawaitable(result):
                 await result
+        except Exception as err:
+            _LOGGER.warning("Could not clear Matrix GATT cache: %s", err)
 
     async def query_state(self) -> LightState | None:
         """Return the ACK-maintained state without sending a status poll."""
