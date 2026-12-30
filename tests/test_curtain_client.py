@@ -349,3 +349,24 @@ async def test_send_frames_uses_write_with_response_for_multi_segment_payloads()
     assert len(segmented_writes) > 1
     assert all(response is True for _uuid, _data, response in segmented_writes)
     assert all(response is False for _uuid, _data, response in single_writes)
+
+
+class _RamCurtain172(FakeCurtain):
+    def state_bytes(self) -> bytes:
+        raw = bytearray(super().state_bytes())
+        raw[3:5] = (172).to_bytes(2, "big")
+        return bytes(raw)
+
+    def _reply(self, _body: bytes) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_product_172_uploads_via_e2_ram_without_ea_acks() -> None:
+    fake = _RamCurtain172()
+    client = await resolved(fake)
+    assert client.curtain_uses_ram_upload is True
+    frames = [curtain_c2.solid_frame((255, 0, 0)), curtain_c2.solid_frame((0, 0, 255))]
+    await client.upload_curtain_animation(frames, mode=1, speed=50, brightness=100)
+    assert [payload[:2].hex() for payload in fake.payloads] == ["e207", "e208", "e208", "e209"]
+    assert fake.payloads[-1] == bytes.fromhex("e20901326400")

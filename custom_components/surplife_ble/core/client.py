@@ -31,6 +31,7 @@ from .models import (
 )
 from .pixels import PixelCommand, stretch
 from .products import curtain_grid_size as product_curtain_grid_size
+from .products import curtain_ram_product
 from .protocol import (
     CURTAIN_C2_CODEC,
     IOTBT_COMMAND_FAMILY,
@@ -1511,6 +1512,12 @@ class LightClient:
         product_id = self.resolution.product_id if self.resolution is not None else None
         return product_curtain_grid_size(product_id)
 
+    @property
+    def curtain_uses_ram_upload(self) -> bool:
+        """True when this curtain uploads animations via E2 07/08 RAM instead of EA flash."""
+        product_id = self.resolution.product_id if self.resolution is not None else None
+        return curtain_ram_product(product_id)
+
     async def upload_frames(
         self,
         frames: list[list[tuple[int, int, int]]],
@@ -1526,7 +1533,12 @@ class LightClient:
         """
         if steps is None:
             width, height = self.curtain_grid_size
-            steps = curtain_c2.build_upload(
+            builder = (
+                curtain_c2.build_ram_upload
+                if self.curtain_uses_ram_upload
+                else curtain_c2.build_upload
+            )
+            steps = builder(
                 frames, self.curtain_calibration, width=width, height=height
             )
         await self.upload_steps(

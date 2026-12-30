@@ -422,11 +422,13 @@ def test_curtain_product_requires_external_flash() -> None:
     assert MAX_CURTAIN_FRAMES == 393
     assert curtain_ram_product(174) is True
     assert curtain_ram_product(179) is True
-    assert curtain_ram_product(172) is False
+    assert curtain_ram_product(172) is True
     assert product_for(194) is not None
     assert PRODUCTS[194].external_flash is True
     assert PRODUCTS[194].label == "IOTBT curtain lights (product 194)"
-    assert PRODUCTS[172].external_flash is True
+    assert PRODUCTS[172].external_flash is False
+    assert PRODUCTS[172].curtain_panel is True
+    assert PRODUCTS[172].label == "IOTBT97E curtain lights (product 172)"
     assert PRODUCTS[671].external_flash is True
     assert PRODUCTS[174].external_flash is False
     assert PRODUCTS[179].external_flash is False
