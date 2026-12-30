@@ -9,6 +9,7 @@ from custom_components.surplife_ble.core.star_shows import (
     SHOW_COMMAND_FAMILY,
     SHOW_NAMES,
     SHOWS,
+    _swap_record_hue,
     show_command,
     show_effect,
 )
@@ -63,3 +64,39 @@ def test_every_show_reads_back_as_playing() -> None:
     outside = {name: show_effect(name) for name in SHOW_NAMES}
     outside = {name: n for name, n in outside.items() if n not in IOTBT_ANIMATION_MODELS}
     assert outside == {}
+
+
+def test_show_command_color_swap_red_green_and_white() -> None:
+    """Swapping red and green mirrors saturated hues and leaves white untouched."""
+    plain = show_command("Christmas 2")
+    swapped = show_command("Christmas 2", swap="rg")
+    assert swapped[:16] == plain[:16]
+    # Christmas 2 records: red, white, green, white.
+    assert plain[16:].hex() == "0064640000" + "0000640000" + "3c64640000" + "0000640000"
+    assert swapped[16:].hex() == "3c64640000" + "0000640000" + "0064640000" + "0000640000"
+    assert show_command("Christmas 2", swap="none") == plain
+    assert show_command("Christmas 2", swap="nonsense") == plain
+
+
+def test_show_command_swap_is_involution_for_all_shows() -> None:
+    """Applying any swap twice restores every show's original packed HSV bytes."""
+    for name in SHOW_NAMES:
+        plain = bytes.fromhex(SHOWS[name])
+        for swap in ("rg", "gb", "rb"):
+            once = bytearray(show_command(name, swap=swap))
+            assert len(once) == len(plain)
+            assert once[:10] == plain[:10]
+            assert once[15] == plain[15]
+            _swap_record_hue(once, 10, swap)
+            for index in range(once[15]):
+                _swap_record_hue(once, 16 + 5 * index, swap)
+            assert bytes(once) == plain
+
+
+def test_swap_record_hue_handles_nonzero_background() -> None:
+    """A saturated background record mirrors its hue the same way as foreground colors."""
+    payload = bytearray(show_command("Christmas 2"))
+    payload[10:15] = bytes.fromhex("0064640000")
+    _swap_record_hue(payload, 10, "rg")
+    assert payload[10:12].hex() == "3c64"
+    assert payload[12:15].hex() == "640000"

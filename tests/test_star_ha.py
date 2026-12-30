@@ -9,10 +9,11 @@ import pytest
 from fake_homeassistant import FakeEntry, ServiceValidationError, install, make_coordinator
 from test_client import FakeDevice, FakeIotbtBleakClient
 
+from custom_components.surplife_ble.const import CONF_COLOR_SWAP
 from custom_components.surplife_ble.core.animations import ANIMATION_NAMES
 from custom_components.surplife_ble.core.client import LightClient
 from custom_components.surplife_ble.core.presets import PRESET_NAMES
-from custom_components.surplife_ble.core.star_shows import SHOW_NAMES, show_effect
+from custom_components.surplife_ble.core.star_shows import SHOW_NAMES, show_command, show_effect
 
 # The star reported this while a show started from the app (effect 3) played.
 STAR_PLAYING_APP_SHOW = "ea810000020723250332000000640000000030010000001e010030"
@@ -46,14 +47,17 @@ def ha(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return install(monkeypatch)
 
 
-async def make_star(ha: SimpleNamespace) -> tuple[Any, Any, FakeStar]:
+async def make_star(
+    ha: SimpleNamespace,
+    options: dict[str, Any] | None = None,
+) -> tuple[Any, Any, FakeStar]:
     fake = FakeStar()
-    coordinator = make_coordinator(ha, fake)
+    coordinator = make_coordinator(ha, fake, options=options)
     await coordinator.client.connect()
     await coordinator.client.probe(allow_writes=True, response_timeout=0.05)  # fast resolve
     coordinator.data = await coordinator._async_update_data()
     fake.writes.clear()
-    light = ha.light.SurplifeLight(coordinator, FakeEntry())
+    light = ha.light.SurplifeLight(coordinator, FakeEntry(options))
     return coordinator, light, fake
 
 
@@ -63,6 +67,7 @@ async def test_the_star_offers_only_its_shows(ha: SimpleNamespace) -> None:
     assert light._attr_effect_list == ["off", *SHOW_NAMES]
     # A show started from the app plays, but its name can't be known.
     assert light._attr_effect is None
+    assert light._attr_device_info["model"] == "IOTBT Bethlehem star (product 2)"
 
 
 @pytest.mark.asyncio
@@ -145,3 +150,13 @@ async def test_only_the_star_plays_shows() -> None:
         await client.probe(allow_writes=True, response_timeout=0.05)
         with pytest.raises(RuntimeError, match="only known for the IOTBT star"):
             await client.play_star_show("Fireworks")
+
+
+@pytest.mark.asyncio
+async def test_a_show_honors_strip_color_swap(ha: SimpleNamespace) -> None:
+    _coordinator, light, fake = await make_star(ha, options={CONF_COLOR_SWAP: "rg"})
+    await light.async_turn_on(effect="Christmas 2", brightness=255)
+    assert fake.sent(b"\xe1\x21")[-1][8:] == show_command("Christmas 2", 100, swap="rg")
+
+    await light.async_turn_on(brightness=128)
+    assert fake.sent(b"\xe1\x21")[-1][8:] == show_command("Christmas 2", 50, swap="rg")
