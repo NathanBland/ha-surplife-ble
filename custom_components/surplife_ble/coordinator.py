@@ -59,7 +59,7 @@ from .core.moods import mood_named
 from .core.pixels import PixelCommand
 from .core.presets import preset_colors
 from .core.products import curtain_grid_size as product_curtain_grid_size
-from .core.products import product_for
+from .core.products import curtain_ram_product, product_for
 from .core.protocol import COLOR_SWAPS, IOTBT_PIXEL_POINTS
 from .errors import locked
 from .issues import OUT_OF_CONNECTION_SLOTS, UNSUPPORTED_PRODUCT, async_set_issue
@@ -521,6 +521,14 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
             return self.client.curtain_grid_size
         product_id = self.library.product_id if self.library is not None else None
         return product_curtain_grid_size(product_id)
+
+    @property
+    def curtain_uses_ram_upload(self) -> bool:
+        """True when this curtain uploads animations via E2 07/08 RAM instead of EA flash."""
+        if self.client is not None and self.client.resolved:
+            return self.client.curtain_uses_ram_upload
+        product_id = self.library.product_id if self.library is not None else None
+        return curtain_ram_product(product_id)
 
     def _apply_curtain_assumed(self, state: LightState) -> LightState:
         """Add the color and brightness the curtain never reports.
@@ -1142,9 +1150,14 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
     ) -> list[curtain_c2.UploadStep]:
         """Build and calibrate upload steps off the event loop."""
         width, height = self.curtain_grid_size
+        builder = (
+            curtain_c2.build_ram_upload
+            if self.curtain_uses_ram_upload
+            else curtain_c2.build_upload
+        )
         return await self.hass.async_add_executor_job(
             partial(
-                curtain_c2.build_upload,
+                builder,
                 frames,
                 self.calibration,
                 width=width,
@@ -1190,14 +1203,22 @@ class SurplifeCoordinator(DataUpdateCoordinator[LightState]):
         self._last_animation_speed = speed
         self.set_preview(title, preview_png)
         if self.library is not None:
-            await self.library.async_set_flash(digest, entry_id)
+            if self.curtain_uses_ram_upload:
+                await self.library.async_set_flash(None, None)
+            else:
+                await self.library.async_set_flash(digest, entry_id)
         self._request_confirmation()
         self.async_update_listeners()
 
     def upload_digest(self, frames: list[list[tuple[int, int, int]]]) -> str:
         """Fingerprint of the bytes an upload of ``frames`` would write to flash."""
         width, height = self.curtain_grid_size
-        steps = curtain_c2.build_upload(
+        builder = (
+            curtain_c2.build_ram_upload
+            if self.curtain_uses_ram_upload
+            else curtain_c2.build_upload
+        )
+        steps = builder(
             frames, self.calibration, width=width, height=height
         )
         return upload_digest(step.payload for step in steps)

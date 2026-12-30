@@ -1632,3 +1632,49 @@ async def test_upload_animation_and_screen_skip_flash_write_when_digest_matches(
         "ea04",
         "e209",
     ]
+
+
+class _RamProductCurtain172(_ProductCurtain):
+    def __init__(self) -> None:
+        super().__init__(172)
+
+    def _reply(self, _body: bytes) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_product_172_ram_upload_skips_ea_header_and_does_not_cache_flash_digest(
+    ha: SimpleNamespace, tmp_path: Path
+) -> None:
+    from custom_components.surplife_ble.core.library import upload_digest
+    from custom_components.surplife_ble.library import EffectLibrary
+
+    hass = FakeHass(allowed=(str(tmp_path),), config_dir=str(tmp_path / "config"))
+
+    cold_library = EffectLibrary(hass, "entry-172-cold")
+    await cold_library.async_set_device_info(is_curtain=True, product_id=172)
+    cold_coordinator = make_coordinator(ha, _RamProductCurtain172(), hass)
+    cold_coordinator.library = cold_library
+    assert cold_coordinator.curtain_uses_ram_upload is True
+    sample_frames = [curtain_c2.solid_frame((255, 0, 0)), curtain_c2.solid_frame((0, 0, 255))]
+    expected_digest = upload_digest(
+        step.payload for step in curtain_c2.build_ram_upload(sample_frames)
+    )
+    assert cold_coordinator.upload_digest(sample_frames) == expected_digest
+
+    coordinator, fake = await make_curtain(ha, hass, fake=_RamProductCurtain172())
+    library = EffectLibrary(hass, "entry-172")
+    coordinator.library = library
+    light = ha.light.SurplifeLight(coordinator, FakeEntry())
+    path = gif(tmp_path / "anim172.gif", [(255, 0, 0), (0, 0, 255)])
+
+    assert light._attr_device_info["model"] == "IOTBT97E curtain lights (product 172)"
+
+    await call_upload(light, ha, path=str(path), speed=50)
+    assert [payload[:2].hex() for payload in fake.payloads] == ["e207", "e208", "e208", "e209"]
+    assert library.flash_digest is None
+
+    fake.payloads.clear()
+    await call_upload(light, ha, path=str(path), speed=50)
+    assert [payload[:2].hex() for payload in fake.payloads] == ["e207", "e208", "e208", "e209"]
+    assert library.flash_digest is None

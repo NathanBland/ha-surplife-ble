@@ -35,6 +35,7 @@ _REFERENCE_EXTENDED_IDS = frozenset({0xB6})
 # Retail names for products confirmed on hardware.
 _PRODUCT_NAMES = {
     170: "MIHEAL DX23012 floor lamp",
+    172: "IOTBT97E curtain lights",
     194: "IOTBT curtain lights",
 }
 
@@ -48,6 +49,7 @@ class SurplifeProduct:
     protocols: tuple[str, ...]
     state_protocols: tuple[str, ...]
     external_flash: bool = False
+    curtain_panel: bool = False
     grid_size: tuple[int, int] | None = None
 
     @property
@@ -211,12 +213,15 @@ PRODUCTS: dict[int, SurplifeProduct] = {
     171: SurplifeProduct(
         171, "hc3", ("common", "common1_0", "common2_0", "symphonyE1"), ("wifibleSymphony",)
     ),
+    # Product 172 (IOTBT97E) is a 20x20 symphony_curtain panel, but ble_devices.json
+    # omits external_flash and libapp.so (0x29c8a70) routes BLE uploads to E2 07/08 RAM.
     172: SurplifeProduct(
         172,
         "hc3",
         ("common", "common1_0", "common2_0", "curtainLightE2"),
         ("wifibleSymphonyCurtainLight",),
-        external_flash=True,
+        external_flash=False,
+        curtain_panel=True,
     ),
     173: SurplifeProduct(
         173,
@@ -343,7 +348,7 @@ PRODUCTS: dict[int, SurplifeProduct] = {
 MAX_CURTAIN_FRAMES = max(
     max_upload_frames(*(product.grid_size or (20, 20)))
     for product in PRODUCTS.values()
-    if product.external_flash and "curtainLightE2" in product.protocols
+    if (product.external_flash or product.curtain_panel) and "curtainLightE2" in product.protocols
 )
 
 
@@ -371,7 +376,7 @@ def curtain_product(product_id: int | None) -> str | None:
     product = product_for(product_id)
     if (
         product is not None
-        and product.external_flash
+        and (product.external_flash or product.curtain_panel)
         and "curtainLightE2" in product.protocols
     ):
         return CURTAIN_EXPERIMENTAL
@@ -387,7 +392,7 @@ def curtain_grid_size(product_id: int | None) -> tuple[int, int]:
 
 
 def curtain_ram_product(product_id: int | None) -> bool:
-    """True for curtainLightE2 products without external_flash (174, 179)."""
+    """True for curtainLightE2 products without external_flash over BLE (172, 174, 179)."""
     product = product_for(product_id)
     return (
         product is not None
